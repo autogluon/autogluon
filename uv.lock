@@ -858,7 +858,7 @@ dependencies = [
     { name = "autogluon-common" },
     { name = "autogluon-core" },
     { name = "autogluon-features" },
-    { name = "autogluon-tabular", extra = ["catboost", "lightgbm", "xgboost"] },
+    { name = "autogluon-tabular", extra = ["lightgbm", "xgboost"] },
     { name = "chronos-forecasting" },
     { name = "coreforecast" },
     { name = "einops" },
@@ -888,8 +888,12 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "autogluon-core", extra = ["raytune"] },
+    { name = "autogluon-tabular", extra = ["catboost"] },
     { name = "tfc-t0", version = "0.6.0", source = { registry = "https://pypi.org/simple" }, extra = ["torch"], marker = "python_full_version < '3.11'" },
     { name = "tfc-t0", version = "0.6.1", source = { registry = "https://pypi.org/simple" }, extra = ["torch"], marker = "python_full_version >= '3.11'" },
+]
+catboost = [
+    { name = "autogluon-tabular", extra = ["catboost"] },
 ]
 chakrats = [
     { name = "yhatmodels" },
@@ -917,7 +921,9 @@ requires-dist = [
     { name = "autogluon-core", extras = ["raytune"], marker = "extra == 'all'", editable = "core" },
     { name = "autogluon-core", extras = ["raytune"], marker = "extra == 'ray'", editable = "core" },
     { name = "autogluon-features", editable = "features" },
-    { name = "autogluon-tabular", extras = ["catboost", "lightgbm", "xgboost"], editable = "tabular" },
+    { name = "autogluon-tabular", extras = ["catboost"], marker = "extra == 'all'", editable = "tabular" },
+    { name = "autogluon-tabular", extras = ["catboost"], marker = "extra == 'catboost'", editable = "tabular" },
+    { name = "autogluon-tabular", extras = ["lightgbm", "xgboost"], editable = "tabular" },
     { name = "chronos-forecasting", specifier = ">=3.0,<3.1" },
     { name = "coreforecast", specifier = ">=0.0.12,<0.0.19" },
     { name = "einops", specifier = ">=0.7,<1" },
@@ -949,7 +955,7 @@ requires-dist = [
     { name = "yhatmodels", marker = "extra == 'chakrats'", specifier = ">=0.1.4,<0.3" },
     { name = "yhatmodels", marker = "extra == 'tests'", specifier = ">=0.1.4,<0.3" },
 ]
-provides-extras = ["tests", "ray", "t0", "chakrats", "all"]
+provides-extras = ["catboost", "tests", "ray", "t0", "chakrats", "all"]
 
 [[package]]
 name = "beartype"
