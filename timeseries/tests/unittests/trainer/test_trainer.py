@@ -70,6 +70,58 @@ def test_trainer_can_be_initialized(temp_model_path):
     assert isinstance(model, TimeSeriesTrainer)
 
 
+@pytest.mark.parametrize("time_limit_policy", ["split", "sequential"])
+@pytest.mark.parametrize(
+    "time_limit, enable_ensemble, model_durations, split_budgets, sequential_budgets",
+    [
+        (120, False, [20, 0, 10], [40, 50, 100], [120, 100, 100]),
+        (120, True, [20, 0, 10], [30, 100 / 3, 50], [90, 200 / 3, 50]),
+        (3600, True, [20, 0, 10], [1000, 1490, 2980], [3000, 2980, 2980]),
+        (120, True, [20], [120], [120]),
+        (None, True, [20, 0, 10], [None, None, None], [None, None, None]),
+        (0, True, [20, 0, 10], [], []),
+        (-1, False, [20, 0, 10], [], []),
+        (120, True, [120, 0, 10], [30], [90]),
+    ],
+)
+def test_given_time_limit_policy_when_trainer_fit_then_remaining_budget_is_recalculated(
+    temp_model_path, time_limit_policy, time_limit, enable_ensemble, model_durations, split_budgets, sequential_budgets
+):
+    trainer = TimeSeriesTrainer(path=temp_model_path, enable_ensemble=enable_ensemble, save_data=False)
+    elapsed = 0
+    attempted_models = []
+    budgets = []
+
+    def train_model(train_data, model, val_data, time_limit):
+        nonlocal elapsed
+        duration = model_durations[len(budgets)]
+        elapsed += duration
+        attempted_models.append(model.name)
+        budgets.append(time_limit)
+        # Simulate a skipped model, which leaves its budget available for the next model.
+        return [model.name] if duration else []
+
+    with (
+        mock.patch("autogluon.timeseries.trainer.trainer.time.time", side_effect=lambda: elapsed),
+        mock.patch.object(trainer, "_train_and_save", side_effect=train_model),
+        mock.patch.object(trainer, "_fit_ensembles", return_value=[]) as fit_ensembles,
+    ):
+        trained_models = trainer.fit(
+            DUMMY_TS_DATAFRAME,
+            hyperparameters={"Naive": [{} for _ in model_durations]},
+            time_limit=time_limit,
+            time_limit_policy=time_limit_policy,
+        )
+
+    expected_budgets = split_budgets if time_limit_policy == "split" else sequential_budgets
+    assert budgets == pytest.approx(expected_budgets)
+    assert attempted_models == ["Naive", "Naive_2", "Naive_3"][: len(expected_budgets)]
+    assert trained_models == [name for name, duration in zip(attempted_models, model_durations) if duration]
+    if enable_ensemble:
+        expected_ensemble_budget = None if time_limit is None else time_limit - elapsed
+        assert fit_ensembles.call_args.kwargs["time_limit"] == expected_ensemble_budget
+
+
 # smoke test for the short 'happy path'
 @pytest.mark.parametrize("hyperparameters", TEST_HYPERPARAMETER_SETTINGS)
 def test_when_trainer_called_then_training_is_performed(trained_trainers, hyperparameters):
