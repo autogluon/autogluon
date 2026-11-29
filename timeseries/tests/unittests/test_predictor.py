@@ -1186,7 +1186,7 @@ def test_when_evaluate_receives_multiple_metrics_then_score_dict_contains_all_ke
         ),
     ],
 )
-def test_given_time_limit_policy_then_first_model_receives_expected_budget(
+def test_given_time_limit_policy_then_models_receive_expected_budgets(
     temp_model_path, enable_ensemble, time_limit_policy, hyperparameters, hyperparameter_tune_kwargs
 ):
     time_limit = 20
@@ -1195,11 +1195,18 @@ def test_given_time_limit_policy_then_first_model_receives_expected_budget(
         expected_time_limit *= len(hyperparameters)
     fit_kwargs = {} if time_limit_policy is None else {"time_limit_policy": time_limit_policy}
     predictor = TimeSeriesPredictor(path=temp_model_path)
+    elapsed = 0
+
+    def fit_model(*args, **kwargs):
+        nonlocal elapsed
+        elapsed += 3
+        return []
+
     with (
-        mock.patch("time.time", return_value=0),
-        mock.patch("autogluon.timeseries.trainer.TimeSeriesTrainer._train_and_save", return_value=[]) as train,
+        mock.patch("time.time", side_effect=lambda: elapsed),
+        mock.patch("autogluon.timeseries.trainer.TimeSeriesTrainer._train_and_save", side_effect=fit_model) as train,
         mock.patch(
-            "autogluon.timeseries.trainer.TimeSeriesTrainer.tune_model_hyperparameters", return_value=[]
+            "autogluon.timeseries.trainer.TimeSeriesTrainer.tune_model_hyperparameters", side_effect=fit_model
         ) as tune,
     ):
         predictor.fit(
@@ -1211,8 +1218,13 @@ def test_given_time_limit_policy_then_first_model_receives_expected_budget(
             random_seed=None,
             **fit_kwargs,
         )
-        fit_model = train if hyperparameter_tune_kwargs is None else tune
-        assert fit_model.call_args_list[0].kwargs["time_limit"] == pytest.approx(expected_time_limit)
+        first_fit = train if hyperparameter_tune_kwargs is None else tune
+        assert first_fit.call_args_list[0].kwargs["time_limit"] == pytest.approx(expected_time_limit)
+        # The second model receives the time left after the first model's fit or entire tuning run.
+        assert train.call_args_list[-1].kwargs["model"].name == "Average"
+        assert train.call_args_list[-1].kwargs["time_limit"] == pytest.approx(
+            (time_limit - 3) / (1 + int(enable_ensemble))
+        )
 
 
 @pytest.mark.parametrize("time_limit_policy", ["invalid", "Sequential", None, True])
