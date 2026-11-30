@@ -640,7 +640,7 @@ class GroupCollapsedModel(AbstractModel):
             kwargs.pop(key, None)
 
         params = self.model_base.get_params()
-        params["hyperparameters"] = {**(params.get("hyperparameters") or {}), **self.get_hyperparameters_init()}
+        params["hyperparameters"] = self._inner_hyperparameters(params.get("hyperparameters") or {})
         params["name"] = self._INNER_NAME
         params["path"] = self.path
         inner: AbstractModel = type(self.model_base)(**params)
@@ -659,6 +659,21 @@ class GroupCollapsedModel(AbstractModel):
         self.model = inner
         self._inner_type = type(inner)
         self.params_trained = copy.deepcopy(inner.params_trained)
+
+    def _inner_hyperparameters(self, hyperparameters: dict) -> dict:
+        """`model_base`'s `hyperparameters` under this model's own, which are the inner model's.
+
+        This model's own are the trained values a refit passes through. Their fit arguments (`ag_args_fit`) are
+        merged into `model_base`'s, not put in their place: `model_base`'s hold what the fit set for the model,
+        such as the levels of a quantile fit, and a refit has fit arguments of its own (a model with a row cap
+        records `max_rows: None` after its fit).
+        """
+        own = self.get_hyperparameters_init()
+        fit_args = {**(hyperparameters.get(AG_ARGS_FIT) or {}), **(own.get(AG_ARGS_FIT) or {})}
+        hyperparameters = {**hyperparameters, **own}
+        if fit_args:
+            hyperparameters[AG_ARGS_FIT] = fit_args
+        return hyperparameters
 
     def _predict_proba(self, X, **kwargs) -> np.ndarray:
         X = self.preprocess(X, **kwargs)

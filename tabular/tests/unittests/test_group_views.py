@@ -542,6 +542,35 @@ def test_a_bag_that_refits_its_folds_gets_a_collapsed_view(tmp_path):
     pd.testing.assert_frame_equal(loaded.predict_proba(test), pred)
 
 
+def test_a_refit_collapsed_view_keeps_its_models_fit_arguments(tmp_path):
+    """A bag that refits its folds passes the trained values to the collapsed view's refit, and a model with a row
+    cap records `ag.max_rows: None` among them. The refit's fit arguments are merged into the model's own, which
+    hold the levels of a quantile fit, not put in their place."""
+    train = _label_per_group_frame("quantile", n_groups=30, rows=4, seed=0)
+    test = _label_per_group_frame("quantile", n_groups=10, rows=4, seed=1)
+    hyperparameters = {
+        "GBM": {"num_boost_round": 20, "ag.max_rows": 10_000, "ag_args_ensemble": {"refit_folds": True}}
+    }
+    predictor = _fit(
+        train,
+        tmp_path,
+        quantile=True,
+        hyperparameters=hyperparameters,
+        validation_structure={"group_on": "patient"},
+        group_views=True,
+        raise_on_model_failure=True,
+    )
+    name = f"LightGBM{GROUP_COLLAPSED_SUFFIX}_BAG_L1"
+    bag = predictor._trainer.load_model(name)
+    (child,) = [bag.load_child(child) for child in bag.models]
+    assert child.model.params_aux["max_rows"] is None
+    assert list(child.model.quantile_levels) == QUANTILE_LEVELS
+    pred = predictor.predict(test, model=name)
+    assert pred.shape == (len(test), len(QUANTILE_LEVELS))
+    assert pred.groupby(test["patient"].to_numpy()).nunique().max().max() == 1
+    assert _predict(predictor, test).shape == pred.shape
+
+
 @pytest.mark.parametrize("problem_type", ["binary", "regression"], ids=["binary", "rmse"])
 def test_the_collapsed_views_alone_skip_the_fits_on_the_rows(problem_type, tmp_path):
     train = _label_per_group_frame(problem_type, n_groups=40, rows=5, seed=0)
