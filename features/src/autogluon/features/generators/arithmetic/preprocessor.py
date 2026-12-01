@@ -97,11 +97,11 @@ class ArithmeticFeatureGenerator(AbstractFeatureGenerator):
         Whether to remove features that are nearly constant or mostly NaN after generation.
     nan_threshold : float, default = 0.95
         Threshold for removing features with too many NaN values.
-    mode_imbalance_threshold : float, default = 0.95
+    mode_imbalance_threshold : float, default = 0.9
         Threshold for mode imbalance to remove features.
     subsample : int, default = 100000
         Number of samples to use when selecting new features, used to improve efficiency.
-    reduce_memory : bool, default = True
+    reduce_memory : bool, default = False
         Whether to reduce memory usage during feature generation. Might affect precision.
     rescale_avoid_overflow : bool, default = True
         Whether to normalize all features to the same constant to deal with large integer values, mainly to avoid overflow during arithmetic operations.
@@ -113,6 +113,14 @@ class ArithmeticFeatureGenerator(AbstractFeatureGenerator):
         Block size for cross-correlation computation. Used to limit memory usage.
     max_accept_for_pairwise : int, default = 10000
         Maximum number of accepted features for generating pairwise interactions when selection_method=='spearman'. At most max_accept_for_pairwise feature are generated and then filtered to max_new_feats using spearman correlation.
+    inference_mode : {"dag"}, default = "dag"
+        How the new features are computed when transforming data.
+        Only ``"dag"`` is supported: the features are evaluated as a DAG, so that
+        common sub-expressions are computed once.
+    inner_dtype : numpy dtype, default = np.float32
+        Data type of the array that the arithmetic operations are computed on.
+    out_dtype : numpy dtype, default = np.float32
+        Data type of the generated features that are returned.
     verbose : bool, default = False
         Whether to print logs.
 
