@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 from packaging.version import Version
 from sklearn.feature_extraction.text import CountVectorizer
@@ -8,6 +9,29 @@ from autogluon.features.generators import (
     IdentityFeatureGenerator,
     TextNgramFeatureGenerator,
 )
+
+
+def test_auto_ml_pipeline_retains_nullable_features():
+    data = pd.DataFrame(
+        {
+            "signed": pd.array([1, None, 7, 4, 4, 7], dtype="Int32"),
+            "unsigned": pd.array([2**63 + 1, 2**63 + 3, None, 2**63 + 5, 2**63 + 3, None], dtype="UInt64"),
+            "continuous": pd.array([1.5, 2.0, None, 3.25, None, 7.5], dtype="Float32"),
+            "flag": pd.array([True, False, None, True, False, None], dtype="boolean"),
+            "indicator": pd.array([None, 7, 7, None, 7, None], dtype="Int64"),
+        }
+    )
+    generator = AutoMLPipelineFeatureGenerator()
+    result = generator.fit_transform(data.copy())
+
+    assert set(result) == set(data)
+    for feature in ["signed", "unsigned", "continuous"]:
+        pd.testing.assert_series_equal(result[feature], data[feature])
+    assert result["flag"].isna().equals(data["flag"].isna())
+    assert result["indicator"].tolist() == [0, 1, 1, 0, 1, 0]
+    pd.testing.assert_frame_equal(result, generator.transform(data.copy()))
+    # Coercing one column back to its training dtype keeps missing values in the nullable integers.
+    pd.testing.assert_frame_equal(result, generator.transform(data.astype({"continuous": "float64"})))
 
 
 def test_auto_ml_pipeline_feature_generator(generator_helper, data_helper):
