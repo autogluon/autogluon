@@ -91,6 +91,18 @@ predictor.positive_class
 
 The positive class can also be retrieved via `predictor.class_labels[-1]`. The output of `predict_proba(as_multiclass=False)` for binary classification is the probability of the positive class.
 
+When computing binary ROC AUC with scikit-learn, encode the true labels to match the class whose probabilities you pass.
+With the original labels, `roc_auc_score` treats the greater label as positive, which may differ from the positive class you set in AutoGluon.
+For a labeled test set containing both classes, compute the score as follows.
+
+```python
+from sklearn.metrics import roc_auc_score
+
+is_positive = test_data[predictor.label] == predictor.positive_class
+y_score = predictor.predict_proba(test_data, as_multiclass=False)
+auc = roc_auc_score(is_positive, y_score)
+```
+
 
 ## How can I use AutoGluon for interpretability?
 
