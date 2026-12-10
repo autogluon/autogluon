@@ -50,8 +50,9 @@ def test_ray_fit_keep_fold(tmp_path, keep_fold):
         head_node_id=ray.get_runtime_context().get_node_id(),
         keep_fold=keep_fold,
     )
-    assert isinstance(out, tuple) and len(out) == 10
-    name, params_trained = out[0], out[-1]
+    assert isinstance(out, tuple) and len(out) == 11
+    name, params_trained, carried_memory = out[0], out[9], out[10]
+    assert carried_memory > 0, "the memory the worker brought into the fit"
     assert name == "DummyS1F1"
     assert os.path.isdir(os.path.join(bag_path, name)) == keep_fold
     if keep_fold:
