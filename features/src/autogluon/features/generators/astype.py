@@ -142,8 +142,14 @@ class AsTypeFeatureGenerator(AbstractFeatureGenerator):
             X = self._convert_to_bool(X)
         # check if not same
         if self._type_map_real_opt != X.dtypes.to_dict():
-            if self._int_features.size:
-                null_count = X[self._int_features].isnull().any()
+            # Only NumPy integer columns require imputation before they can be cast back.
+            non_nullable_ints = [
+                f
+                for f in self._int_features
+                if not isinstance(self._type_map_real_opt[f], pd.api.extensions.ExtensionDtype)
+            ]
+            if non_nullable_ints:
+                null_count = X[non_nullable_ints].isnull().any()
                 # If int feature contains null during inference but not during fit.
                 if null_count.any():
                     # TODO: Consider imputing to mode? This is tricky because training data had no missing values.
@@ -210,7 +216,7 @@ class AsTypeFeatureGenerator(AbstractFeatureGenerator):
             # Note, this edits inplace, altering outer context.
             #  This is ok when used in PipelineFeatureGenerator, as the data is already deep copied.
             #  We avoid deep copying here to speed up processing.
-            X[feature] = (X[feature] == self._bool_features[feature]).astype(np.int8)
+            X[feature] = (X[feature] == self._bool_features[feature]).to_numpy(dtype=np.int8, na_value=False)
         return X
 
     def _convert_to_bool_fast(self, X: DataFrame) -> DataFrame:
@@ -241,8 +247,7 @@ class AsTypeFeatureGenerator(AbstractFeatureGenerator):
         a wide table costs a few numpy operations rather than one pandas comparison, cast and
         concatenation per column. Missing values compare False either way (a missing category has
         code -1, a true value absent from the categories gets a code no column holds). The remaining
-        columns (object, extension dtypes) keep the per-column pandas comparison, whose missing-value
-        semantics the block paths do not reproduce (``NA == value`` is ``NA``, not ``False``).
+        columns (object, extension dtypes) use per-column comparisons and map missing results to zero.
         """
         features = self._bool_features_list
         values = np.empty((len(X), len(features)), dtype=np.int8)
@@ -276,7 +281,7 @@ class AsTypeFeatureGenerator(AbstractFeatureGenerator):
             values[:, categorical] = np.column_stack(codes) == np.array(true_codes)
         for position in other:
             feature = features[position]
-            values[:, position] = (X[feature] == self._bool_features[feature]).to_numpy()
+            values[:, position] = (X[feature] == self._bool_features[feature]).to_numpy(dtype=np.int8, na_value=False)
         return pd.DataFrame(values, columns=features, index=X.index)
 
     def _convert_to_bool_fast_realtime(self, X: DataFrame) -> DataFrame:
