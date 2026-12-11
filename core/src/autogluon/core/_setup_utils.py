@@ -15,7 +15,7 @@ DEPENDENT_PACKAGES = {
     "boto3": ">=1.10,<2",  # <2 because unlikely to introduce breaking changes in minor releases. >=1.10 because 1.10 is 3 years old, no need to support older
     "numpy": ">=1.25.0,<2.6.0",  # "<{N+1}" upper cap, where N is the latest released minor version, assuming no warnings using N
     "pandas": ">=2.0.0,<2.4.0",  # "<{N+3}" upper cap
-    "pyarrow": ">=23.0.1,<25.0.0",  # "<{N=1}.0.0" upper cap. Lower bound to exclude PYSEC-2026-113
+    "pyarrow": ">=23.0.1,<27.0.0",  # "<{N+1}.0.0" upper cap. Lower bound to exclude PYSEC-2026-113
     "scikit-learn": ">=1.4.0,<1.10.0",  # <{N+1} upper cap
     "scipy": ">=1.5.4,<1.19",  # "<{N+2}" upper cap
     "matplotlib": ">=3.7.0,<3.12",  # "<{N+2}" upper cap
