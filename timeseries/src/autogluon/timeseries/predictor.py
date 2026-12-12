@@ -518,6 +518,12 @@ class TimeSeriesPredictor:
             See the documentation for ``Chronos2`` and ``Chronos`` models in :ref:`Forecasting Time Series - Model Zoo <forecasting_model_zoo>`
             or see `Hugging Face <https://huggingface.co/collections/amazon/chronos-models-65f1791d630a8d57cb718444>`_ for more information.
 
+            Available presets with optional pretrained models (install the extra first):
+
+            - ``"chakrats"``: `ChakraTS-OS-10M <https://huggingface.co/yhatlabs/ChakraTS-OS-10M>`_ for zero-shot forecasting,
+              with past and known covariates. Requires ``pip install "autogluon.timeseries[chakrats]"``. Its weights are
+              released under a non-commercial license.
+
             Exact definitions of all presets can be found in the source code
             [`1 <https://github.com/autogluon/autogluon/blob/stable/timeseries/src/autogluon/timeseries/configs/predictor_presets.py>`_,
             `2 <https://github.com/autogluon/autogluon/blob/stable/timeseries/src/autogluon/timeseries/configs/hyperparameter_presets.py>`_].

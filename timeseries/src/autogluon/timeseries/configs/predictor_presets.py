@@ -64,6 +64,11 @@ def get_predictor_presets() -> dict[str, Any]:
             "hyperparameters": {"Chronos": {"model_path": "bolt_base"}},
             "skip_model_selection": True,
         },
+        # ChakraTS model (optional extra `autogluon.timeseries[chakrats]`; non-commercial weights)
+        chakrats={
+            "hyperparameters": {"ChakraTS": {"model_path": "yhatlabs/ChakraTS-OS-10M"}},
+            "skip_model_selection": True,
+        },
     )
 
     # update with aliases
