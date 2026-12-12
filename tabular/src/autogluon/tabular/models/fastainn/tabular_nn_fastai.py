@@ -277,7 +277,7 @@ class NNFastAiTabularModel(AbstractModel):
         from fastai.tabular.learner import tabular_learner
         from fastai.tabular.model import tabular_config
 
-        from .callbacks import AgSaveModelCallback, EarlyStoppingCallbackWithTimeLimit
+        from .callbacks import AgSaveModelCallback, EarlyStoppingCallbackWithTimeLimit, RecorderLossesAsFloats
         from .quantile_helpers import HuberPinballLoss
 
         torch.set_num_threads(num_cpus)
@@ -413,7 +413,7 @@ class NNFastAiTabularModel(AbstractModel):
             best_epoch_stop=best_epoch_stop,
         )
 
-        callbacks = [save_callback, early_stopping]
+        callbacks = [save_callback, early_stopping, RecorderLossesAsFloats()]
 
         # TODO: Optimize by using io.BytesIO() instead of temp_dir for checkpointing?
         with make_temp_directory() as temp_dir:
