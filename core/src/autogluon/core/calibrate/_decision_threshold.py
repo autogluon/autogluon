@@ -132,13 +132,13 @@ def calibrate_decision_threshold(
         idx_right = idx_chosen + 1
         secondary_thresholds = []
         if idx_left >= 0:
-            delta_left = sorted_decision_thresholds[idx_chosen] - sorted_decision_thresholds[idx_left]
+            delta_left = sorted_decision_thresholds[idx_left] - chosen_threshold
             secondary_thresholds += [
                 chosen_threshold + delta_left * ((i + 1) / (secondary_decision_thresholds + 1))
                 for i in range(secondary_decision_thresholds)
             ]
         if idx_right < len(decision_thresholds):
-            delta_right = sorted_decision_thresholds[idx_chosen] - sorted_decision_thresholds[idx_right]
+            delta_right = sorted_decision_thresholds[idx_right] - chosen_threshold
             secondary_thresholds += [
                 chosen_threshold + delta_right * ((i + 1) / (secondary_decision_thresholds + 1))
                 for i in range(secondary_decision_thresholds)
