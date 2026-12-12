@@ -47,6 +47,13 @@ class ChakraTSModel(AbstractTimeSeriesModel):
     license (research, evaluation and benchmarks), which applies to their use through AutoGluon as well; a notice is
     logged when the model is fit.
 
+    References
+    ----------
+    .. [YHatLabs2026] YHat Labs.
+        "How we trained a 10M model with frontier performance." (2026).
+        https://yhatlabs.com/research/chakrats-os-10m
+
+
     Other Parameters
     ----------------
     model_path : str, default = "yhatlabs/ChakraTS-OS-10M"
