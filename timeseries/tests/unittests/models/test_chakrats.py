@@ -1,5 +1,7 @@
+import atexit
 import functools
 import logging
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +26,7 @@ def tiny_model_path() -> str:
     from yhatmodels import ChakraTS
 
     path = tempfile.mkdtemp(prefix="chakrats-tiny-")
+    atexit.register(shutil.rmtree, path, ignore_errors=True)
     ChakraTS.from_config().save(path)
     return path
 
@@ -86,6 +89,12 @@ class TestChakraTSModel:
             "yhatlabs/ChakraTS-OS-10M", device="cpu", revision="abc123", accept_license=True
         )
         assert model._model is from_pretrained.return_value
+
+    def test_load_model_keeps_the_license_step_for_other_repositories(self):
+        model = ChakraTSModel(hyperparameters={"model_path": "someone/other-checkpoint", "device": "cpu"})
+        with patch.object(chakrats_module.ChakraTS, "from_pretrained") as from_pretrained:
+            model.load_model()
+        assert from_pretrained.call_args.kwargs["accept_license"] is False
 
     @pytest.mark.parametrize(
         "model_path, expected_path",
@@ -203,6 +212,33 @@ class TestChakraTSModel:
         with pytest.raises(TimeLimitExceeded):
             model._predict(df, time_limit=0)
         assert spy.call_count == 1
+
+    def test_when_the_last_batch_finishes_after_the_time_limit_then_its_forecast_is_kept(self):
+        df = get_data_frame_with_item_index(["A", "B"], data_length=20)
+        model = tiny_model()
+        model.load_model()
+
+        predictions = model._predict(df, time_limit=0)
+
+        assert len(predictions) == 2 * model.prediction_length
+
+    @pytest.mark.parametrize("context_length", [0, -5])
+    def test_when_context_length_is_not_positive_then_predict_raises(self, context_length):
+        df = get_data_frame_with_item_index(["A"], data_length=20)
+        model = tiny_model(context_length=context_length)
+        model.load_model()
+        with pytest.raises(ValueError, match="context_length"):
+            model._predict(df)
+
+    def test_float_context_length_is_used_as_an_integer(self):
+        df = get_data_frame_with_item_index(["A"], data_length=20)
+        model = tiny_model(context_length=5.0)
+        spy = spy_on_forecast(model)
+
+        model._predict(df)
+
+        assert spy.call_args.kwargs["max_context"] == 5
+        assert len(spy.call_args.args[0][0]) == 5
 
     def test_noncommercial_notice_is_logged_once_for_noncommercial_weights(self):
         model = tiny_model()

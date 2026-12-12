@@ -137,7 +137,11 @@ def patch_chakrats_constructor():
     from .test_chakrats import tiny_model_path
 
     def chakrats_model(*args, **kwargs):
-        hyperparameters = {"model_path": tiny_model_path(), "device": "cpu", **kwargs.pop("hyperparameters", {})}
+        hyperparameters = {
+            "model_path": tiny_model_path(),
+            "device": "cpu",
+            **(kwargs.pop("hyperparameters", None) or {}),
+        }
         return ChakraTSModel(*args, hyperparameters=hyperparameters, **kwargs)
 
     return chakrats_model

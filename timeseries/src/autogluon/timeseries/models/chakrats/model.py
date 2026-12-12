@@ -39,6 +39,11 @@ class ChakraTSModel(AbstractTimeSeriesModel):
     over both the context and prediction horizon. Categorical covariates and static features are ignored.
     Install the optional runtime with ``pip install "autogluon.timeseries[chakrats]"``.
 
+    The runtime's recommended inference settings are always on, each using only the series' own history: the forecast
+    is averaged with the mirrored forecast of the negated series (two passes), quantiles are clipped at zero for
+    series whose history is non-negative, and rounded for series whose history is integer-valued (as
+    ``symmetric_averaging``, ``clip_nonnegative`` and ``snap_integers`` in ``T0``).
+
     The ``yhatmodels`` code is Apache-2.0. The ChakraTS-OS-10M weights are released under a **non-commercial**
     license (research, evaluation and benchmarks), which applies to their use through AutoGluon as well; a notice is
     logged when the model is fit.
@@ -142,25 +147,31 @@ class ChakraTSModel(AbstractTimeSeriesModel):
                 "ChakraTSModel requires the optional yhatmodels runtime. Install it with "
                 '`pip install "autogluon.timeseries[chakrats]"`.'
             )
-        # Using the model through AutoGluon is the user's acceptance of its weights' license; _log_license tells them
-        # which license that is, so yhatmodels' own acceptance step (an account on yhatlabs.com) is skipped.
+        # For YHat Labs' checkpoints, yhatmodels' own license step (a yhatlabs.com account) is skipped and
+        # _log_license names the license instead. Other repositories keep yhatmodels' acceptance step.
         self._model = ChakraTS.from_pretrained(
             self.model_path,
             device=self._get_device(),
             revision=self.get_hyperparameter("revision"),
-            accept_license=True,
+            accept_license=self._is_yhatlabs_checkpoint(),
         )
+
+    def _is_yhatlabs_checkpoint(self) -> bool:
+        return self.model_path.startswith("yhatlabs/")
 
     def _log_license(self) -> None:
         global _HAS_LOGGED_NONCOMMERCIAL
         config = self._model.config if self._model is not None else {}
         if str(config.get("license", "")).lower() in _OPEN_LICENSES or _HAS_LOGGED_NONCOMMERCIAL:
             return
+        authors, link = "", ""
+        if self._is_yhatlabs_checkpoint():
+            authors, link = " (YHat Labs)", f" License: https://huggingface.co/{self.model_path}"
         logger.log(
             30,
             f"\tWarning: {config.get('model_name', self.model_path)} is a NONCOMMERCIAL model. Usage of its weights "
             "(including through AutoGluon) is not permitted for commercial tasks unless granted explicit permission "
-            f"by the model authors (YHat Labs). License: https://huggingface.co/{self.default_model_path}",
+            f"by the model authors{authors}.{link}",
         )
         _HAS_LOGGED_NONCOMMERCIAL = True  # Avoid repeated logging
 
@@ -233,7 +244,11 @@ class ChakraTSModel(AbstractTimeSeriesModel):
         )
         if known_columns and known_covariates is None:
             raise ValueError("known_covariates must be provided when known real-valued covariates are enabled")
-        context_length = min(hyperparameters["context_length"] or self._model.max_context, self._model.max_context)
+        context_length = self._model.max_context
+        if hyperparameters["context_length"] is not None:
+            if int(hyperparameters["context_length"]) < 1:
+                raise ValueError(f"context_length must be a positive integer, got {hyperparameters['context_length']}")
+            context_length = min(int(hyperparameters["context_length"]), context_length)
         horizon = self.prediction_length
 
         indptr = data.get_indptr()
@@ -281,7 +296,8 @@ class ChakraTSModel(AbstractTimeSeriesModel):
                 known=known_rows or None,
             )
             quantile_forecast[start : start + len(items)] = np.stack(forecasts)
-            if time_limit is not None and time.monotonic() - start_time > time_limit:
+            more_to_do = start + batch_size < num_items  # a finished forecast is never thrown away
+            if more_to_do and time_limit is not None and time.monotonic() - start_time > time_limit:
                 raise TimeLimitExceeded
 
         quantile_forecast = quantile_forecast.reshape(-1, len(requested_quantiles))
