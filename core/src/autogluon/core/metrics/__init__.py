@@ -624,9 +624,18 @@ pearsonr = make_scorer("pearsonr", local_pearsonr, optimum=1.0, greater_is_bette
 def rmse_func(y_true, y_pred, **kwargs):
     if kwargs:
         return sklearn.metrics.root_mean_squared_error(y_true, y_pred, **kwargs)
-    else:
-        # as arrays: a pandas mean skips NaN, which would score only the finite predictions
-        return np.sqrt(((np.asarray(y_true) - np.asarray(y_pred)) ** 2).mean())
+
+    # As arrays: pandas mean skips NaN, which would score only the finite predictions.
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    # A vector and a single column represent the same single-output shape.
+    if y_true.ndim == 2 and y_true.shape[1] == 1:
+        y_true = y_true[:, 0]
+    if y_pred.ndim == 2 and y_pred.shape[1] == 1:
+        y_pred = y_pred[:, 0]
+    if y_true.shape != y_pred.shape:
+        raise ValueError(f"y_true and y_pred must have the same shape, got {y_true.shape} and {y_pred.shape}")
+    return np.sqrt(((y_true - y_pred) ** 2).mean())
 
 
 root_mean_squared_error = make_scorer("root_mean_squared_error", rmse_func, optimum=0, greater_is_better=False)
