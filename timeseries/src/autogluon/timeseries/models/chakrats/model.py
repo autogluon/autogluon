@@ -41,8 +41,7 @@ class ChakraTSModel(AbstractTimeSeriesModel):
 
     The runtime's recommended inference settings are always on, each using only the series' own history: the forecast
     is averaged with the mirrored forecast of the negated series (two passes), quantiles are clipped at zero for
-    series whose history is non-negative, and rounded for series whose history is integer-valued (as
-    ``symmetric_averaging``, ``clip_nonnegative`` and ``snap_integers`` in ``T0``).
+    series whose history is non-negative, and rounded for series whose history is integer-valued.
 
     The ``yhatmodels`` code is Apache-2.0. The ChakraTS-OS-10M weights are released under a **non-commercial**
     license (research, evaluation and benchmarks), which applies to their use through AutoGluon as well; a notice is
