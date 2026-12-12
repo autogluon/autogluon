@@ -220,6 +220,23 @@ class TestChakraTSModel:
         level, message = log.call_args.args
         assert level == logging.WARNING and "NONCOMMERCIAL" in message
 
+    def test_chakrats_preset_trains_only_chakrats(self, tmp_path):
+        from autogluon.timeseries import TimeSeriesPredictor
+
+        df = get_data_frame_with_item_index(["A", "B"], data_length=30)
+        predictor = TimeSeriesPredictor(path=str(tmp_path))
+        with patch("autogluon.timeseries.learner.TimeSeriesLearner.fit") as learner_fit:
+            predictor.fit(df, presets="chakrats")
+        kwargs = learner_fit.call_args.kwargs
+        assert kwargs["hyperparameters"] == {"ChakraTS": {"model_path": "yhatlabs/ChakraTS-OS-10M"}}
+        assert kwargs["skip_model_selection"] is True
+
+    def test_chakrats_is_not_in_the_default_presets(self):
+        from autogluon.timeseries.configs.hyperparameter_presets import get_hyperparameter_presets
+
+        for name, models in get_hyperparameter_presets().items():
+            assert "ChakraTS" not in models, f"ChakraTS must stay out of the {name!r} hyperparameter preset"
+
     def test_saved_model_reloads_and_predicts_the_same(self, tmp_path):
         df = get_data_frame_with_item_index(["A", "B"], data_length=30)
         model = tiny_model()
