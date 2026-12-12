@@ -31,6 +31,28 @@ warnings.filterwarnings("ignore", category=FutureWarning, message="Dask datafram
 logger = logging.getLogger(__name__)
 
 
+def dense_conversion_bytes(X: DataFrame) -> int:
+    """Bytes LightGBM holds for ``X`` while it builds its dataset: the dense array and the binned data.
+
+    LightGBM converts a frame into one dense array before it bins it (``lightgbm.basic._data_from_pandas``).
+    The array has one dtype for all columns: ``np.result_type`` over the columns and float32, where a category
+    column counts with the dtype of its codes, or as float64 when it has a missing value. That is float32 when
+    every column fits into it and float64 otherwise, so a frame of narrow columns next to one float64 column,
+    such as uint8 n-gram counts and one numeric feature, takes eight times its size. The binned data adds up to
+    one byte per cell while the array is still held.
+    """
+    dtypes = {np.dtype(np.float32)}
+    for position, dtype in enumerate(X.dtypes):
+        if isinstance(dtype, pd.CategoricalDtype):
+            column = X.iloc[:, position]
+            dtypes.add(np.dtype(np.float64) if column.hasnans else column.cat.codes.dtype)
+        elif isinstance(dtype, np.dtype) and dtype.kind in "biuf":
+            dtypes.add(dtype)
+        else:
+            dtypes.add(np.dtype(np.float64))
+    return X.shape[0] * X.shape[1] * (np.result_type(*dtypes).itemsize + 1)
+
+
 # TODO: Save dataset to binary and reload for HPO. This will avoid the memory spike overhead when training each model and instead it will only occur once upon saving the dataset.
 class LGBModel(AbstractModel):
     """
@@ -118,6 +140,7 @@ class LGBModel(AbstractModel):
             data_mem_usage=data_mem_usage,
             hyperparameters=hyperparameters,
             num_classes=num_classes,
+            dense_mem_usage=dense_conversion_bytes(X),
         )
 
     @classmethod
@@ -145,9 +168,13 @@ class LGBModel(AbstractModel):
         data_mem_usage: int | float,
         hyperparameters: dict | None = None,
         num_classes: int = 1,
+        dense_mem_usage: int | float = 0,
     ) -> int:
         """
         Utility method to avoid code duplication
+
+        ``dense_mem_usage`` is what LightGBM holds for the data while it builds its dataset
+        (:func:`dense_conversion_bytes`); the data term is at least that.
         """
         if hyperparameters is None:
             hyperparameters = {}
@@ -157,6 +184,7 @@ class LGBModel(AbstractModel):
         data_mem_usage_bytes = (
             data_mem_usage * 5 + data_mem_usage / 4 * num_classes
         )  # TODO: Extremely crude approximation, can be vastly improved
+        data_mem_usage_bytes = max(data_mem_usage_bytes, dense_mem_usage)
 
         n_trees_per_estimator = num_classes if num_classes > 2 else 1
 
