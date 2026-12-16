@@ -22,7 +22,7 @@ DEPENDENT_PACKAGES = {
     "psutil": ">=5.7.3,<7.3.0",  # Major version cap
     "s3fs": ">=2024.2,<2026",  # Yearly cap
     "tqdm": ">=4.38,<5",  # Major version cap
-    "Pillow": ">=10.0.1,<13",  # Major version cap
+    "Pillow": ">=10.0.1,<14",  # Major version cap
     # Major version cap, sync with common/src/autogluon/common/utils/try_import.py. torchvision version in multimodelal/setup.py can effectively constrain version as well
     # macOS capped to <2.11 to avoid a libomp lightgbm segfault (https://github.com/pytorch/pytorch/issues/191933)
     "torch": [
