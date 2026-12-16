@@ -1,4 +1,5 @@
 name: "Setup Env Vars"
+description: "Set environment variables shared by the CI jobs"
 
 runs:
   using: "composite"

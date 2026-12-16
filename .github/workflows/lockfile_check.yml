@@ -15,9 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2  # setup-uv publishes no floating major tags
         with:
           version: "0.11.29"  # keep in sync with the uv-lock hook in .pre-commit-config.yaml
       - name: Check uv.lock
