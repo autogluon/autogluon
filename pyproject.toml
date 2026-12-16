@@ -22,7 +22,7 @@ exclude-newer = "2026-12-16"
 
 [tool.ruff]
 line-length = 119
-target-version = "py310"
+target-version = "py311"
 # Explicit rule selection (ruff's pre-0.16 defaults): ruff 0.16 expanded its default
 # `lint.select`, which would otherwise change what `ruff check` enforces on every
 # ruff upgrade. Extend deliberately, not via ruff version bumps.
@@ -68,7 +68,7 @@ ignore-words-list = 'mape,ans,2st,fo,nd,te,fpr,coo,rouge,SME,NoES'
 
 
 [tool.pyright]
-pythonVersion = "3.10"
+pythonVersion = "3.11"
 include = [
     "timeseries/src/"
 ]

@@ -1,3 +1,4 @@
+import sys
 from typing import Dict, List, Optional, Union
 
 import pandas as pd
@@ -8,6 +9,15 @@ from ..constants import PREDICT, TEST, TRAIN, VALIDATE
 from .dataset import BaseDataset
 from .preprocess_dataframe import MultiModalFeaturePreprocessor
 from .utils import get_collate_fn
+
+
+def _get_multiprocessing_context(num_workers: int) -> Optional[str]:
+    # Python 3.14 changed the default start method on Linux from "fork" to "forkserver", which re-imports the
+    # user's `__main__` in every worker: it fails in scripts without an `if __name__ == "__main__":` guard and
+    # cannot load objects defined in notebooks. Keep "fork" on Linux, as on Python <= 3.13.
+    if num_workers > 0 and sys.platform.startswith("linux"):
+        return "fork"
+    return None
 
 
 class BaseDataModule(LightningDataModule):
@@ -155,6 +165,7 @@ class BaseDataModule(LightningDataModule):
                 per_gpu_batch_size=self.per_gpu_batch_size,
             ),
             persistent_workers=self.num_workers > 0,
+            multiprocessing_context=_get_multiprocessing_context(self.num_workers),
         )
         return loader
 
@@ -179,6 +190,7 @@ class BaseDataModule(LightningDataModule):
                 per_gpu_batch_size=self.per_gpu_batch_size,
             ),
             persistent_workers=self.num_workers > 0,
+            multiprocessing_context=_get_multiprocessing_context(self.num_workers),
         )
         return loader
 
@@ -203,6 +215,7 @@ class BaseDataModule(LightningDataModule):
                 per_gpu_batch_size=self.per_gpu_batch_size,
             ),
             persistent_workers=self.num_workers > 0,
+            multiprocessing_context=_get_multiprocessing_context(self.num_workers),
         )
         return loader
 
@@ -227,5 +240,6 @@ class BaseDataModule(LightningDataModule):
                 per_gpu_batch_size=self.per_gpu_batch_size,
             ),
             persistent_workers=self.num_workers > 0,
+            multiprocessing_context=_get_multiprocessing_context(self.num_workers),
         )
         return loader
