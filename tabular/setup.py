@@ -90,7 +90,7 @@ extras_require = {
         "causilo>=1.0.2,<1.1; python_version < '3.13' and platform_system != 'Darwin'",
     ],
     "tabfm": [
-        "tabfm[pytorch]>=1.0.1,<1.1; python_version >= '3.11'",  # tabfm requires Python>=3.11
+        "tabfm[pytorch]>=1.0.1,<1.1",
     ],
     "tabpfnmix": [
         "torch",  # version range defined in `core/_setup_utils.py`
@@ -116,19 +116,19 @@ extras_require = {
         f"autogluon.core[all]=={version}",
     ],
     "skex": [
-        "scikit-learn-intelex>=2025.0,<2026.2",  # <{N+1} upper cap, where N is the latest released minor version
+        "scikit-learn-intelex>=2025.0,<2026.4",  # <{N+1} upper cap, where N is the latest released minor version
     ],
     "imodels": [
         "imodels>=1.3.10,<2.1.0",  # 1.3.8/1.3.9 either remove/renamed attribute `complexity_` causing failures. https://github.com/csinva/imodels/issues/147
     ],
     "skl2onnx": [
-        "skl2onnx>=1.20.0,<1.21.0",
+        "skl2onnx>=1.20.0,<1.22.0",
         # Sync ONNX requirements with multimodal/setup.py
-        "onnx>=1.21.0,<1.23.0",
+        "onnx>=1.21.0,<1.24.0",
         # For macOS, there isn't a onnxruntime-gpu package installed with skl2onnx.
         # Therefore, we install onnxruntime explicitly here just for macOS.
-        "onnxruntime>=1.17.0,<1.24.0",
-        "onnxruntime-gpu>=1.17.0,<1.24.0; platform_system != 'Darwin' and platform_machine != 'aarch64'",
+        "onnxruntime>=1.17.0,<1.33.0",
+        "onnxruntime-gpu>=1.17.0,<1.33.0; platform_system != 'Darwin' and platform_machine != 'aarch64'",
     ],
 }
 
