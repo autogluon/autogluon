@@ -46,18 +46,6 @@ function setup_build_contrib_env {
     unset LD_LIBRARY_PATH  # avoid cuDNN version conflicts with PyTorch's bundled cuDNN
 }
 
-function setup_benchmark_env {
-    git clone https://github.com/autogluon/autogluon-bench.git
-    cd autogluon-bench
-    pip install -e ".[tests]"
-    cd ..
-    pip install pyarrow
-    git clone https://github.com/autogluon/autogluon-dashboard.git
-    pip install -e ./autogluon-dashboard
-    pip install yq
-    pip install s3fs
-}
-
 function setup_hf_model_mirror {
     pip install PyYAML
     SUB_FOLDER="$1"
