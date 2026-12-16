@@ -46,7 +46,7 @@ GitHub provides additional documentation on [forking a repository](https://help.
 
 - We recommend developing on Linux as this is the primary OS we develop on and is the primary OS used by our users. We also support Windows and MacOS. Try to avoid introducing changes that will only work on a particular OS. Changes to existing code that improve cross-platform compatibility are most welcome!
 
-- Use Python 3.10, 3.11, 3.12 or 3.13 for development, as these are the only versions where AutoGluon is fully functional.
+- Use Python 3.11, 3.12, 3.13 or 3.14 for development, as these are the only versions where AutoGluon is fully functional.
 
 - Please try to avoid introducing additional dependencies / 3rd party packages (except for model contributions). We are currently working to reduce the number of external dependencies of our package. For now, we recommend [lazy-import](https://github.com/autogluon/autogluon/blob/master/common/src/autogluon/common/utils/try_import.py) of external packages if you are adding functionality that you believe will only be used by a small fraction of users.
 
@@ -135,19 +135,12 @@ The following instructions are for project maintainers with write access to the 
 
 ### Platform Tests
 
-To spin up the platform tests, which test AutoGluon on Linux, MacOS, and Windows separately for each supported Python version, do the following:
+The platform tests run the unit tests on Linux, MacOS, and Windows for each supported Python version. They run nightly on `master`. To run them for a pull request, start the [Platform Tests](https://github.com/autogluon/autogluon/actions/workflows/platform_tests-command.yml) workflow (requires write permissions in AutoGluon repo):
 
-1. Ensure that the PR branch is originating from the `autogluon/autogluon` repository. It cannot originate from your own personal repository or else the platform tests will not trigger. This is for security reasons.
-2. Comment on the PR with `/platform_tests` ([Example](https://github.com/autogluon/autogluon/pull/4714#issuecomment-2522270778)) (requires write permissions in AutoGluon repo). It is recommended to run the platform tests only after you have passed the default CI and only for changes that are likely to cause platform specific issues.
+- For a branch in the `autogluon/autogluon` repository, run the workflow on that branch: `gh workflow run platform_tests-command.yml --ref <branch>`. This uses the workflow file from the branch, including changes to the test matrix.
+- For a pull request from a fork, run the workflow on `master` with the commit to test: `gh workflow run platform_tests-command.yml -f pr-sha=<commit-sha>`. Review the changes before running them, since the workflow executes the code of the pull request.
 
-### Benchmarking
-
-To spin up automated benchmarking, do the following:
-
-1. Comment on the PR with `/benchmark module=tabular preset=tabular_best benchmark=tabular_full time_limit=1h` to benchmark the tabular module ([Example](https://github.com/autogluon/autogluon/pull/4714#issuecomment-2524696887)).
-2. Comment on the PR with `/benchmark module=multimodal preset=multimodal_best benchmark=automm-image time_limit=g4_12x` to benchmark the multimodal module ([Example](https://github.com/autogluon/autogluon/pull/4714#issuecomment-2524199294))
-
-Automated benchmarking should only be performed for changes that are likely to impact performance, as it is computationally intensive.
+It is recommended to run the platform tests only after you have passed the default CI and only for changes that are likely to cause platform specific issues.
 
 ## Licensing
 

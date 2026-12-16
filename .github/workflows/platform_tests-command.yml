@@ -4,49 +4,16 @@ on:
     - cron: '59 07 * * *'  #  UTC 7:59(23:59 PST Winter Time) everyday
   workflow_dispatch:
     inputs:
-      repository:
-        description: 'The repository from which the slash command was dispatched'
-        required: true
-      comment-id:
-        description: 'The comment-id of the slash command'
-        required: true
       pr-sha:
-        description: 'The pr-sha of which the slash command was dispatched'
-        required: true
-      branch_or_pr_number:
-        description: 'dummy parameter to allow benchmark workflow to run'
+        description: 'Commit to test, e.g. the head of a pull request from a fork. Defaults to the selected branch.'
         required: false
-      fork_info:
-        description: 'Get info of forked repository and branch'
-        required: false
+        default: ''
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
-  setup:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Create URL to the run output
-        if: (github.event_name == 'workflow_dispatch')
-        id: vars
-        run: echo ::set-output name=run-url::https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-
-      - name: Create comment
-        if: (github.event_name == 'workflow_dispatch')
-        uses: peter-evans/create-or-update-comment@v4
-        with:
-          token: ${{ secrets.CICD_PAT }}
-          repository: ${{ github.event.inputs.repository }}
-          comment-id: ${{ github.event.inputs.comment-id }}
-          body: |
-            [Platform Tests Output][1]
-
-            [1]: ${{ steps.vars.outputs.run-url }}
-
   common:
-    needs: setup
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -55,16 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - name: Checkout repository for PR
-        if: (github.event_name == 'workflow_dispatch')
-        uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.pr-sha }}
-      - name: Checkout repository for nightly test
-        if: (github.event_name == 'schedule')
-        uses: actions/checkout@v2
+          ref: ${{ inputs.pr-sha }}
       - name: Setup Miniconda
         uses: conda-incubator/setup-miniconda@v3
         with:
@@ -79,7 +42,6 @@ jobs:
          chmod +x ./.github/workflow_scripts/test_common.sh && ./.github/workflow_scripts/test_common.sh
 
   core:
-    needs: setup
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -88,16 +50,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - name: Checkout repository for PR
-        if: (github.event_name == 'workflow_dispatch')
-        uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.pr-sha }}
-      - name: Checkout repository for nightly test
-        if: (github.event_name == 'schedule')
-        uses: actions/checkout@v2
+          ref: ${{ inputs.pr-sha }}
       - name: Setup Miniconda
         uses: conda-incubator/setup-miniconda@v3
         with:
@@ -112,7 +70,6 @@ jobs:
           chmod +x ./.github/workflow_scripts/test_core.sh && ./.github/workflow_scripts/test_core.sh
 
   features:
-    needs: setup
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -121,16 +78,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - name: Checkout repository for PR
-        if: (github.event_name == 'workflow_dispatch')
-        uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.pr-sha }}
-      - name: Checkout repository for nightly test
-        if: (github.event_name == 'schedule')
-        uses: actions/checkout@v2
+          ref: ${{ inputs.pr-sha }}
       - name: Setup Miniconda
         uses: conda-incubator/setup-miniconda@v3
         with:
@@ -145,7 +98,6 @@ jobs:
           chmod +x ./.github/workflow_scripts/test_features.sh && ./.github/workflow_scripts/test_features.sh
 
   tabular:
-    needs: setup
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -155,16 +107,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - name: Checkout repository for PR
-        if: (github.event_name == 'workflow_dispatch')
-        uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.pr-sha }}
-      - name: Checkout repository for nightly test
-        if: (github.event_name == 'schedule')
-        uses: actions/checkout@v2
+          ref: ${{ inputs.pr-sha }}
       - uses: ./.github/actions/free-disk-space
       - name: Setup Miniconda
         uses: conda-incubator/setup-miniconda@v3
@@ -189,7 +137,6 @@ jobs:
           chmod +x ./.github/workflow_scripts/test_tabular.sh && ./.github/workflow_scripts/test_tabular.sh "-m not gpu" "true"
 
   timeseries:
-    needs: setup
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -199,16 +146,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - name: Checkout repository for PR
-        if: (github.event_name == 'workflow_dispatch')
-        uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.pr-sha }}
-      - name: Checkout repository for nightly test
-        if: (github.event_name == 'schedule')
-        uses: actions/checkout@v2
+          ref: ${{ inputs.pr-sha }}
       - uses: ./.github/actions/free-disk-space
       - name: Setup Miniconda
         uses: conda-incubator/setup-miniconda@v3
@@ -238,7 +181,6 @@ jobs:
           chmod +x ./.github/workflow_scripts/test_timeseries.sh && ./.github/workflow_scripts/test_timeseries.sh --is-platform-test
 
   install:
-    needs: setup
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -247,16 +189,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     steps:
-      - name: Checkout repository for PR
-        if: (github.event_name == 'workflow_dispatch')
-        uses: actions/checkout@v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.pr-sha }}
-      - name: Checkout repository for nightly test
-        if: (github.event_name == 'schedule')
-        uses: actions/checkout@v2
+          ref: ${{ inputs.pr-sha }}
       - uses: ./.github/actions/free-disk-space
       - name: Setup Miniconda
         uses: conda-incubator/setup-miniconda@v3

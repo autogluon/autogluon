@@ -41,7 +41,7 @@ install_requires = [
     "evaluate>=0.4.0,<0.5.0",
     "timm>=0.9.5,<1.0.7",
     "torchvision>=0.21.0,<0.29.0",
-    "scikit-image>=0.19.1,<0.26.0",
+    "scikit-image>=0.19.1,<0.27.0",
     "text-unidecode>=1.3,<1.4",
     "torchmetrics>=1.2.0,<1.8",
     "omegaconf>=2.1.1,<2.4.0",
@@ -64,13 +64,12 @@ extras_require = {
     "tests": [
         "ruff",
         "datasets>=2.16.0,<5.3",  # <{N+1} upper cap
-        "tensorrt>=8.6.0,<10.9.1;platform_system=='Linux' and python_version<'3.11'",
         # Sync ONNX requirements with tabular/setup.py
-        "onnx>=1.21.0,<1.23.0",
+        "onnx>=1.21.0,<1.24.0",
         # For macOS, there isn't a onnxruntime-gpu package installed with skl2onnx.
         # Therefore, we install onnxruntime explicitly here just for macOS.
-        "onnxruntime>=1.17.0,<1.24.0",
-        "onnxruntime-gpu>=1.17.0,<1.24.0; platform_system != 'Darwin' and platform_machine != 'aarch64'",
+        "onnxruntime>=1.17.0,<1.33.0",
+        "onnxruntime-gpu>=1.17.0,<1.33.0; platform_system != 'Darwin' and platform_machine != 'aarch64'",
     ],
 }
 
