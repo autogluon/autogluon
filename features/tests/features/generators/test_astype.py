@@ -203,6 +203,7 @@ def test_astype_bool_realtime_handles_nullable_missing_values():
         {
             "cat_int64_one_level_na": pd.Series(rng.choice([1.0, np.nan], n_rows)).astype("Int64").astype("category"),
             "cat_int64_na": pd.Categorical(pd.array(rng.choice([0, 1, None], n_rows), dtype="Int64")),
+            "nullable_one_level_na": pd.array(rng.choice([3, None], n_rows), dtype="Int64"),
             "float_nan": rng.choice([1.0, np.nan], n_rows),
             "obj_na": rng.choice(["x", None], n_rows),
             "int": rng.integers(0, 2, n_rows),
