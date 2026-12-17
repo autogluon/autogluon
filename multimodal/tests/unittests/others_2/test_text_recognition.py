@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 import requests
-from mim.commands.download import download
 
 try:
+    from mim.commands.download import download
     from mmocr.utils.ocr import MMOCR
 except ImportError:
     pytest.skip(
