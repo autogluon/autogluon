@@ -63,7 +63,7 @@ install_requires = [
 extras_require = {
     "tests": [
         "ruff",
-        "datasets>=2.16.0,<3.6.0",
+        "datasets>=2.16.0,<5.3",  # <{N+1} upper cap
         "tensorrt>=8.6.0,<10.9.1;platform_system=='Linux' and python_version<'3.11'",
         # Sync ONNX requirements with tabular/setup.py
         "onnx>=1.21.0,<1.23.0",

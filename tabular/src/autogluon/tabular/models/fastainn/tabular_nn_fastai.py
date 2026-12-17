@@ -108,6 +108,7 @@ class NNFastAiTabularModel(AbstractModel):
         }
     )
     seed_name = "random_seed"
+    _default_ag_args_ensemble_extra = {"vary_seed_across_folds": True}  # trained: a seed per fold model
     _supported_problem_types = ["binary", "multiclass", "regression", "quantile"]
 
     model_internals_file_name = "model-internals.pkl"
@@ -276,7 +277,7 @@ class NNFastAiTabularModel(AbstractModel):
         from fastai.tabular.learner import tabular_learner
         from fastai.tabular.model import tabular_config
 
-        from .callbacks import AgSaveModelCallback, EarlyStoppingCallbackWithTimeLimit
+        from .callbacks import AgSaveModelCallback, EarlyStoppingCallbackWithTimeLimit, RecorderLossesAsFloats
         from .quantile_helpers import HuberPinballLoss
 
         torch.set_num_threads(num_cpus)
@@ -412,7 +413,7 @@ class NNFastAiTabularModel(AbstractModel):
             best_epoch_stop=best_epoch_stop,
         )
 
-        callbacks = [save_callback, early_stopping]
+        callbacks = [save_callback, early_stopping, RecorderLossesAsFloats()]
 
         # TODO: Optimize by using io.BytesIO() instead of temp_dir for checkpointing?
         with make_temp_directory() as temp_dir:

@@ -134,7 +134,9 @@ class GpuResourceCalculator(ResourceCalculator):
             assert gpu_per_job >= minimum_gpu_per_job, (
                 f"The model requires minimum gpu {minimum_gpu_per_job}, but you only specified {gpu_per_job}"
             )
-            num_parallel_jobs = min(total_num_cpus // cpu_per_job, total_num_gpus / gpu_per_job)
+            num_parallel_jobs = total_num_cpus // cpu_per_job
+            if gpu_per_job:  # a job without a GPU share (CPUs given for a model that needs no GPU) is held by CPUs
+                num_parallel_jobs = min(num_parallel_jobs, total_num_gpus / gpu_per_job)
             batches = math.ceil(num_jobs / num_parallel_jobs)
         else:
             cpu_per_job = max(minimum_cpu_per_job, int(total_num_cpus // num_jobs))

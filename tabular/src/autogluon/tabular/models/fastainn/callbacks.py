@@ -4,6 +4,7 @@ import time
 import numpy as np
 from fastai.callback.core import Callback, CancelFitException
 from fastai.callback.tracker import TrackerCallback
+from fastai.learner import Recorder
 from fastcore.basics import store_attr
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,29 @@ class BatchTimeTracker(Callback):
 
     def _time_now(self):
         return time.time()
+
+
+class RecorderLossesAsFloats(Callback):
+    """
+    Training callback which keeps the losses that fastai's `Recorder` stores per training batch as floats.
+
+    `Recorder` appends the smoothed loss of every training batch to `recorder.losses` as a 0-dim CPU tensor and keeps
+    it until the next fit starts. Each of these small, long-lived tensors is allocated between the large buffers that
+    a batch on the CPU allocates and frees. With glibc 2.35 the freed buffers then cannot be reused, and the resident
+    memory of a fit with wide layers grows by tens of MB per second while the memory in use stays constant (measured:
+    15 GB after 10 minutes for one fold with `layers=[800, 400]` and `bs=256` on 290,000 rows).
+    A float does not live on that heap.
+    """
+
+    order = Recorder.order + 1
+
+    def after_batch(self):
+        if not self.training:
+            return
+        losses = self.recorder.losses
+        # The recorder appends nothing for a batch without targets, so the last entry may be a float already.
+        if losses and not isinstance(losses[-1], float):
+            losses[-1] = float(losses[-1])
 
 
 class EarlyStoppingCallbackWithTimeLimit(TrackerCallback):
