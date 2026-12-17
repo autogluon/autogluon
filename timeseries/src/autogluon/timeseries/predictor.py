@@ -440,6 +440,7 @@ class TimeSeriesPredictor:
         skip_model_selection: bool = False,
         random_seed: int | None = 123,
         verbosity: int | None = None,
+        time_limit_policy: Literal["split", "sequential"] = "split",
     ) -> "TimeSeriesPredictor":
         """Fit probabilistic forecasting models to the given time series dataset.
 
@@ -490,6 +491,19 @@ class TimeSeriesPredictor:
             Approximately how long :meth:`~autogluon.timeseries.TimeSeriesPredictor.fit` will run (wall-clock time in
             seconds). If not specified, :meth:`~autogluon.timeseries.TimeSeriesPredictor.fit` will run until all models
             have completed training.
+        time_limit_policy : {"split", "sequential"}, default = "split"
+            How the remaining ``time_limit`` is allocated among models, after reserving time for ensembling.
+            Both policies attempt models one at a time in their usual priority order.
+
+            * ``"split"``: The available time is divided equally among the models still to be attempted. This share
+              is recalculated after each model finishes or is skipped using the actual remaining time, so unused
+              time from earlier models is available to later models.
+            * ``"sequential"``: Each model receives all remaining available time, allowing higher-priority models to
+              train beyond the share they would receive with ``"split"``. Lower-priority models use whatever time
+              remains and may be skipped if earlier models exhaust the budget.
+
+            For models with hyperparameter search spaces, the allocation applies to the entire tuning run for that model.
+            Has no effect if ``time_limit`` is not specified. Model-specific time limits still apply.
         presets : str, optional
             Optional preset configurations for various arguments in
             :meth:`~autogluon.timeseries.TimeSeriesPredictor.fit`.
@@ -723,6 +737,8 @@ class TimeSeriesPredictor:
             raise AssertionError(
                 "Predictor is already fit! To fit additional models create a new `TimeSeriesPredictor`."
             )
+        if time_limit_policy not in ("split", "sequential"):
+            raise ValueError(f"time_limit_policy must be 'split' or 'sequential', got {time_limit_policy!r}")
 
         if verbosity is None:
             verbosity = self.verbosity
@@ -753,6 +769,7 @@ class TimeSeriesPredictor:
             quantile_levels=self.quantile_levels,
             freq=self.freq,
             time_limit=time_limit,
+            time_limit_policy=time_limit_policy,
             hyperparameters=hyperparameters,
             hyperparameter_tune_kwargs=hyperparameter_tune_kwargs,
             excluded_model_types=excluded_model_types,
@@ -836,6 +853,7 @@ class TimeSeriesPredictor:
             excluded_model_types=excluded_model_types,
             ensemble_hyperparameters=ensemble_hyperparameters,
             time_limit=time_left,
+            time_limit_policy=time_limit_policy,
             verbosity=verbosity,
             num_val_windows=num_val_windows,
             val_step_size=val_step_size,
