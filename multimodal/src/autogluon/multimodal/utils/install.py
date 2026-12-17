@@ -36,6 +36,11 @@ def check_if_packages_installed(problem_type: str = None, package_names: List[st
                     f"Encountered error while importing mmdet: {e}. {_get_mmlab_installation_guide('mmdet')}"
                 )
 
+            try:
+                import mim
+            except ImportError as e:
+                raise ValueError(f"Encountered error while importing mim: {e}. {_get_mmlab_installation_guide('mim')}")
+
             if OCR in problem_type:
                 try:
                     import mmocr
@@ -80,11 +85,13 @@ def _get_mmlab_installation_guide(package_name):
     if package_name == "mmdet":
         err_msg = 'Please install MMDetection by: pip install "mmdet==3.2.0"'
     elif package_name == "mmcv":
-        err_msg = 'Please install MMCV by: mim install "mmcv==2.1.0"'
+        err_msg = 'Please install MMCV by: pip install "setuptools<82" openmim && mim install "mmcv==2.1.0"'
     elif package_name == "mmengine":
-        err_msg = "Please install MMEngine by: mim install mmengine"
+        err_msg = 'Please install MMEngine by: pip install "mmengine==0.10.7"'
+    elif package_name == "mim":
+        err_msg = 'Please install OpenMIM by: pip install "setuptools<82" openmim'
     else:
-        raise ValueError("Available package_name are: mmdet, mmcv, mmengine.")
+        raise ValueError("Available package_name are: mmdet, mmcv, mmengine, mim.")
 
     err_msg += " Pytorch version larger than 2.1 is not supported yet. To use Autogluon for object detection, please downgrade PyTorch version to <=2.1."
 
