@@ -454,6 +454,11 @@ class TabMImplementation:
                 optimizer.zero_grad()
                 loss = loss_fn(apply_model("train", batch_idx), Y_train[batch_idx])
 
+                if grad_scaler is None:
+                    loss.backward()
+                else:
+                    grad_scaler.scale(loss).backward()  # type: ignore
+
                 # added from https://github.com/yandex-research/tabm/blob/main/bin/model.py
                 if gradient_clipping_norm is not None and gradient_clipping_norm != "none":
                     if grad_scaler is not None:
@@ -464,10 +469,8 @@ class TabMImplementation:
                     )
 
                 if grad_scaler is None:
-                    loss.backward()
                     optimizer.step()
                 else:
-                    grad_scaler.scale(loss).backward()  # type: ignore
                     grad_scaler.step(optimizer)  # Ignores grad scaler might skip steps; should not break anything
                     grad_scaler.update()
 
