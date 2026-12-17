@@ -53,7 +53,7 @@ install_requires = [
     "nltk>=3.10.3,<3.11",  # lower bound addresses a known CVE
     "defusedxml>=0.7.1,<0.7.2",
     "jinja2>=3.0.3,<3.2",
-    "tensorboard>=2.9,<3",
+    "tensorboard>=2.21,<3",  # 2.21 drops pkg_resources, which setuptools>=82 removed
     "pytesseract>=0.3.9,<0.4",
     "nvidia-ml-py3>=7.352.0,<8.0",
     "pdf2image>=1.17.0,<1.19",

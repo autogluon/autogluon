@@ -77,6 +77,13 @@ def check_if_packages_installed(problem_type: str = None, package_names: List[st
                     raise ValueError(
                         f"Encountered error while importing {package_name}: {e}. {_get_mmlab_installation_guide(package_name)}"
                     )
+            elif package_name == "mim":
+                try:
+                    import mim
+                except ImportError as e:
+                    raise ValueError(
+                        f"Encountered error while importing {package_name}: {e}. {_get_mmlab_installation_guide(package_name)}"
+                    )
             else:
                 raise ValueError(f"package_name {package_name} is not required.")
 
@@ -85,7 +92,7 @@ def _get_mmlab_installation_guide(package_name):
     if package_name == "mmdet":
         err_msg = 'Please install MMDetection by: pip install "mmdet==3.2.0"'
     elif package_name == "mmcv":
-        err_msg = 'Please install MMCV by: pip install "setuptools<82" openmim && mim install "mmcv==2.1.0"'
+        err_msg = 'Please install MMCV by: pip install "setuptools<82" openmim && pip install "mmcv==2.1.0" --no-build-isolation'
     elif package_name == "mmengine":
         err_msg = 'Please install MMEngine by: pip install "mmengine==0.10.7"'
     elif package_name == "mim":

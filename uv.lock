@@ -562,7 +562,7 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.4.0,<1.10.0" },
     { name = "scipy", specifier = ">=1.5.4,<1.19" },
     { name = "seqeval", specifier = ">=1.2.2,<1.3.0" },
-    { name = "tensorboard", specifier = ">=2.9,<3" },
+    { name = "tensorboard", specifier = ">=2.21,<3" },
     { name = "tensorrt", marker = "python_full_version < '3.11' and sys_platform == 'linux' and extra == 'tests'", specifier = ">=8.6.0,<10.9.1" },
     { name = "text-unidecode", specifier = ">=1.3,<1.4" },
     { name = "timm", specifier = ">=0.9.5,<1.0.7" },
@@ -6744,7 +6744,7 @@ wheels = [
 
 [[package]]
 name = "tensorboard"
-version = "2.20.0"
+version = "2.22.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "absl-py" },
@@ -6760,7 +6760,7 @@ dependencies = [
     { name = "werkzeug" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/d9/a5db55f88f258ac669a92858b70a714bbbd5acd993820b41ec4a96a4d77f/tensorboard-2.20.0-py3-none-any.whl", hash = "sha256:9dc9f978cb84c0723acf9a345d96c184f0293d18f166bb8d59ee098e6cfaaba6", size = 5525680, upload-time = "2025-07-17T19:20:49.638Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/f7/65a91a8844ff818e5020cc6399264c8892c776d8f5a66aa5801bda960c6c/tensorboard-2.22.0-py3-none-any.whl", hash = "sha256:ae3fd7746625789a96376b9b64118d2746f5fefe608d09b87f1f0df9a0886f34", size = 5557096, upload-time = "2026-12-03T02:37:41.794Z" },
 ]
 
 [[package]]
