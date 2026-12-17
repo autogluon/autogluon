@@ -312,7 +312,8 @@ def test_when_conformalized_model_called_then_nonconformity_score_values_correct
     )
 
     data = get_data_frame_with_item_index(["A"], data_length=time_series_length)
-    data["target"] = np.arange(time_series_length)
+    # Offset so that the scores differ from the raw target values
+    data["target"] = np.arange(time_series_length) + 10.0
 
     model.fit(train_data=data)
     _ = model.predict(data)
