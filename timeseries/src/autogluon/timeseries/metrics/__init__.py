@@ -111,10 +111,10 @@ def check_get_evaluation_metric(
         scorer.prediction_length = prediction_length
         if seasonal_period is not None:
             scorer.seasonal_period = seasonal_period
-        if horizon_weight is not None:
-            scorer.horizon_weight = scorer.check_get_horizon_weight(
-                horizon_weight, prediction_length=prediction_length
-            )
+        # Validate the scorer's own horizon_weight too, it may have been created for a different prediction_length
+        if horizon_weight is None:
+            horizon_weight = scorer.horizon_weight
+        scorer.horizon_weight = scorer.check_get_horizon_weight(horizon_weight, prediction_length=prediction_length)
     elif isinstance(eval_metric, type) and issubclass(eval_metric, TimeSeriesScorer):
         # e.g., user passed `eval_metric=CustomMetric` instead of `eval_metric=CustomMetric()`
         scorer = eval_metric(**metric_kwargs)
