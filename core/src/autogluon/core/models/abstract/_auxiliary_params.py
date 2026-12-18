@@ -119,6 +119,11 @@ class AuxiliaryParams:
     for a short-and-wide table also admits a long-and-wide one many times larger. Both cell bounds
     use the same feature count as the feature bounds (post-preprocessing where that can be
     estimated)."""
+    keep_top_features: int | None = field(default=None, metadata=_WRAPPER_ONLY)
+    """If specified, a fit on more than `keep_top_features` features keeps the `keep_top_features` features
+    of the highest univariate F-score against the labels of its train rows, and predictions read the same
+    features. Unlike `max_features`, which skips the model, it reduces the data so the model can fit. The
+    feature and cell constraints count the kept features."""
     max_classes: int | None = field(default=None, metadata=_WRAPPER_ONLY)
     """If specified, raises an AssertionError at fit time if self.num_classes > max_classes."""
     problem_types: list[str] | None = field(default=None, metadata=_WRAPPER_ONLY)

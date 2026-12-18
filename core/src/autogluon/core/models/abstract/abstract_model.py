@@ -762,7 +762,55 @@ class AbstractModel(ModelBase, Tunable):
     def _preprocess_align_features(self, X: pd.DataFrame, **kwargs):
         if not self._is_features_in_same_as_ex:
             X = X[self._features_internal_to_align]
-        return X
+        return self._keep_top_features(X)
+
+    def _keep_top_features(self, X: pd.DataFrame) -> pd.DataFrame:
+        """`X` on the features `ag.keep_top_features` keeps.
+
+        They are picked on the train rows of the fit (the first frame with as many rows as the labels `fit` was
+        given), and every later frame keeps them. The feature metadata then names the kept features only.
+        """
+        n_keep = self.params_aux.get("keep_top_features", None) if self.params_aux else None
+        y = getattr(self, "_fit_y_for_feature_cap", None)
+        if getattr(self, "_kept_features", None) is None and n_keep is not None and y is not None:
+            if X.shape[1] > n_keep and len(X) == len(y):
+                from ...utils.data_reduction import top_features_by_f_score
+
+                classification = self.problem_type in (BINARY, MULTICLASS)
+                self._kept_features = top_features_by_f_score(X, y, n_keep, classification=classification)
+                self._feature_metadata = self._feature_metadata.keep_features(self._kept_features)
+                logger.log(15, f"\t{self.name}: kept {n_keep} of {X.shape[1]} features (ag.keep_top_features)")
+        kept = getattr(self, "_kept_features", None)
+        return X if kept is None else X[kept]
+
+    def _features_for_estimate(self, X: pd.DataFrame) -> pd.DataFrame:
+        """`X` on as many features as `ag.keep_top_features` keeps: the kept ones once a fit picked them."""
+        kept = getattr(self, "_kept_features", None)
+        if kept is not None:
+            return X[[feature for feature in kept if feature in X.columns]]
+        n_keep = self.params_aux.get("keep_top_features", None) if self.params_aux else None
+        return X if n_keep is None or X.shape[1] <= n_keep else X.iloc[:, :n_keep]
+
+    #: Whether the model's `_fit` takes `groups`: the group of each train row (a `pd.Series`), which a bag
+    #: fitted with `groups` passes to the fit of each fold, so a model that samples rows inside its fit can keep
+    #: groups whole (`_subsample_rows`).
+    uses_groups: bool = False
+
+    def _subsample_rows(
+        self, X: pd.DataFrame, y: pd.Series, n_rows: int, *, groups=None, random_state: int = 0
+    ) -> tuple[pd.DataFrame, pd.Series]:
+        """At most `n_rows` rows of `X` and `y`, for a model that has to sample inside its fit.
+
+        With `groups` (one per row) whole groups are kept, else a classification task keeps each class's share.
+        A model gets the groups of its fold from a bag when it declares `uses_groups = True`.
+        """
+        from ...utils.data_reduction import subsample_positions
+
+        classification = self.problem_type in (BINARY, MULTICLASS)
+        rows = subsample_positions(
+            len(X), n_rows, y=y, groups=groups, classification=classification, random_state=random_state
+        )
+        return X.iloc[rows], y.iloc[rows]
 
     # TODO: support preprocessing methods that require y_train
     def _preprocess_model_specific(self, X: pd.DataFrame, **kwargs) -> pd.DataFrame:
@@ -1537,6 +1585,8 @@ class AbstractModel(ModelBase, Tunable):
                 if reset_torch_cudnn_deterministic:
                     torch_cudnn_deterministic_og = torch.backends.cudnn.deterministic
         features_in = list(self.features) if self.features is not None else None
+        # the labels `ag.keep_top_features` ranks the features against (`_keep_top_features`); not kept after fit
+        self._fit_y_for_feature_cap, self._kept_features = kwargs.get("y"), None
         try:
             out = self._fit(**kwargs)
             if out is None:
@@ -1545,6 +1595,7 @@ class AbstractModel(ModelBase, Tunable):
             out = out._post_fit(**kwargs)
         finally:
             # Always executed even if _fit or _post_fit raise
+            self._fit_y_for_feature_cap = None
             if (torch_threads_og is not None) or (torch_cudnn_deterministic_og is not None):
                 try:
                     import torch
@@ -1692,6 +1743,10 @@ class AbstractModel(ModelBase, Tunable):
                         )
                     else:
                         n_features = len(new_feature_metadata.get_features())
+
+            n_keep = params_aux_dict.get("keep_top_features", None)
+            if n_keep is not None:
+                n_features = min(n_features, n_keep)
 
             if min_features is not None and n_features < min_features:
                 raise ConstraintViolationError(
@@ -3048,6 +3103,7 @@ class AbstractModel(ModelBase, Tunable):
         int: estimated peak memory usage in bytes during training
         """
         assert self.is_initialized(), "Only estimate memory usage after the model is initialized."
+        X = self._features_for_estimate(X)
 
         feature_generator = self.get_preprocessor()
         if feature_generator is not None:
@@ -3185,6 +3241,7 @@ class AbstractModel(ModelBase, Tunable):
         int | None: estimated peak VRAM usage in bytes during training, or None if the model defines no estimate
         """
         assert self.is_initialized(), "Only estimate GPU memory usage after the model is initialized."
+        X = self._features_for_estimate(X)
         gpu_memory_usage_estimate = self._estimate_gpu_memory_usage(X=X, **kwargs)
         self._gpu_memory_usage_estimate = gpu_memory_usage_estimate
         return gpu_memory_usage_estimate
@@ -4165,6 +4222,9 @@ class AbstractModel(ModelBase, Tunable):
         ignore_constraints: bool
             If True, ignores the values of `min_rows`, `max_rows`, `min_features`, `max_features`,
             `min_cells`, `max_cells`, `max_classes` and `problem_types`.
+        keep_top_features: int
+            If specified, a fit on more features keeps that many of the highest univariate F-score
+            (see `_keep_top_features`); unlike `max_features`, the model is fit instead of skipped.
         max_batch_size: int
             If specified, predictions on more than `max_batch_size` rows are computed in chunks of at most
             `max_batch_size` rows each (see `_predict_proba_batch`), bounding prediction-time memory usage.
@@ -4182,6 +4242,7 @@ class AbstractModel(ModelBase, Tunable):
             "max_classes",
             "problem_types",
             "ignore_constraints",
+            "keep_top_features",
             "max_batch_size",
             "drop_unique",
             "model_specific_feature_generator_kwargs",
