@@ -791,10 +791,47 @@ class AbstractModel(ModelBase, Tunable):
         n_keep = self.params_aux.get("keep_top_features", None) if self.params_aux else None
         return X if n_keep is None or X.shape[1] <= n_keep else X.iloc[:, :n_keep]
 
-    #: Whether the model's `_fit` takes `groups`: the group of each train row (a `pd.Series`), which a bag
-    #: fitted with `groups` passes to the fit of each fold, so a model that samples rows inside its fit can keep
-    #: groups whole (`_subsample_rows`).
+    #: Whether the model's `_fit` takes `groups`: the group of each train row (a `pd.Series`). A bag fitted with
+    #: `groups` passes the groups of its train rows to the `fit` of each fold, which samples whole groups with
+    #: `ag.subsample_rows` and hands them on to `_fit` only for such a model, so one that samples rows inside its
+    #: fit can keep groups whole too (`_subsample_rows`).
     uses_groups: bool = False
+
+    def _subsample_fit_rows(self, kwargs: dict, groups=None) -> tuple[dict, pd.Series | None]:
+        """The fit arguments on the train rows `ag.subsample_rows` and `ag.subsample_cells` keep, and their groups.
+
+        The sample keeps whole groups when the fit got `groups`, else each class's share, and is seeded by the
+        model's random seed. The cells count the features `ag.keep_top_features` keeps. Validation rows are not
+        sampled.
+        """
+        aux = self.params_aux or {}
+        max_rows, max_cells = aux.get("subsample_rows", None), aux.get("subsample_cells", None)
+        X = kwargs.get("X")
+        if X is None or (max_rows is None and max_cells is None):
+            return kwargs, groups
+        n_features = X.shape[1]
+        if aux.get("keep_top_features", None) is not None:
+            n_features = min(n_features, aux["keep_top_features"])
+        n_keep = len(X) if max_rows is None else max_rows
+        if max_cells is not None:
+            n_keep = min(n_keep, max(1, max_cells // max(1, n_features)))
+        if n_keep >= len(X):
+            return kwargs, groups
+        seed = self.random_seed if isinstance(self.random_seed, int) else 0
+        rows = self._subsample_positions(len(X), n_keep, y=kwargs["y"], groups=groups, random_state=seed)
+        logger.log(15, f"\t{self.name}: fit on {len(rows)} of {len(X)} rows (ag.subsample_rows, ag.subsample_cells)")
+        kwargs = dict(kwargs, X=X.iloc[rows], y=kwargs["y"].iloc[rows])
+        if kwargs.get("sample_weight", None) is not None:
+            kwargs["sample_weight"] = np.asarray(kwargs["sample_weight"])[rows]
+        return kwargs, None if groups is None else pd.Series(groups).iloc[rows]
+
+    def _subsample_positions(self, n_rows: int, n_keep: int, *, y, groups=None, random_state: int = 0):
+        from ...utils.data_reduction import subsample_positions
+
+        classification = self.problem_type in (BINARY, MULTICLASS)
+        return subsample_positions(
+            n_rows, n_keep, y=y, groups=groups, classification=classification, random_state=random_state
+        )
 
     def _subsample_rows(
         self, X: pd.DataFrame, y: pd.Series, n_rows: int, *, groups=None, random_state: int = 0
@@ -804,12 +841,7 @@ class AbstractModel(ModelBase, Tunable):
         With `groups` (one per row) whole groups are kept, else a classification task keeps each class's share.
         A model gets the groups of its fold from a bag when it declares `uses_groups = True`.
         """
-        from ...utils.data_reduction import subsample_positions
-
-        classification = self.problem_type in (BINARY, MULTICLASS)
-        rows = subsample_positions(
-            len(X), n_rows, y=y, groups=groups, classification=classification, random_state=random_state
-        )
+        rows = self._subsample_positions(len(X), n_rows, y=y, groups=groups, random_state=random_state)
         return X.iloc[rows], y.iloc[rows]
 
     # TODO: support preprocessing methods that require y_train
@@ -1528,12 +1560,16 @@ class AbstractModel(ModelBase, Tunable):
             Any additional fit arguments a model supports.
         """
         time_start = time.time()
+        groups = kwargs.pop("groups", None)
         # A fold model fit in a worker process starts from default settings there.
         self._apply_settings_snapshots()
         kwargs = self.initialize(
             **kwargs
         )  # FIXME: This might have to go before self._preprocess_fit_args, but then time_limit might be incorrect in **kwargs init to initialize
         kwargs = self._preprocess_fit_args(**kwargs)
+        kwargs, groups = self._subsample_fit_rows(kwargs, groups=groups)
+        if groups is not None and self.uses_groups:
+            kwargs["groups"] = groups
 
         self._register_fit_metadata(**kwargs)
         self.validate_fit_resources(**kwargs)
@@ -1697,6 +1733,8 @@ class AbstractModel(ModelBase, Tunable):
                 )
         if max_rows is not None:
             n_rows = X.shape[0]
+            if params_aux_dict.get("subsample_rows", None) is not None:
+                n_rows = min(n_rows, params_aux_dict["subsample_rows"])
             if n_rows > max_rows:
                 raise ConstraintViolationError(
                     f"ag.max_rows={max_rows} for model '{self.name}', but found {n_rows} rows.",
@@ -1759,7 +1797,12 @@ class AbstractModel(ModelBase, Tunable):
                     reason=f"ag.max_features={max_features}, but the data has {n_features} features",
                 )
             if min_cells is not None or max_cells is not None:
-                n_cells = X.shape[0] * n_features
+                n_rows = X.shape[0]
+                if params_aux_dict.get("subsample_rows", None) is not None:
+                    n_rows = min(n_rows, params_aux_dict["subsample_rows"])
+                n_cells = n_rows * n_features
+                if params_aux_dict.get("subsample_cells", None) is not None:
+                    n_cells = min(n_cells, params_aux_dict["subsample_cells"])
                 shape = f"{X.shape[0]} rows x {n_features} features"
                 if min_cells is not None and n_cells < min_cells:
                     raise ConstraintViolationError(
@@ -4225,6 +4268,13 @@ class AbstractModel(ModelBase, Tunable):
         keep_top_features: int
             If specified, a fit on more features keeps that many of the highest univariate F-score
             (see `_keep_top_features`); unlike `max_features`, the model is fit instead of skipped.
+        subsample_rows: int
+            If specified, a fit on more train rows fits on a sample of that many (whole groups when the fit gets
+            `groups`, else each class's share; see `_subsample_fit_rows`); unlike `max_rows`, the model is fit
+            instead of skipped.
+        subsample_cells: int
+            If specified, a fit on more train cells (rows x kept features) fits on a sample of the rows within
+            them; unlike `max_cells`, the model is fit instead of skipped.
         max_batch_size: int
             If specified, predictions on more than `max_batch_size` rows are computed in chunks of at most
             `max_batch_size` rows each (see `_predict_proba_batch`), bounding prediction-time memory usage.
@@ -4243,6 +4293,8 @@ class AbstractModel(ModelBase, Tunable):
             "problem_types",
             "ignore_constraints",
             "keep_top_features",
+            "subsample_rows",
+            "subsample_cells",
             "max_batch_size",
             "drop_unique",
             "model_specific_feature_generator_kwargs",

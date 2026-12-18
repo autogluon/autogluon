@@ -124,6 +124,15 @@ class AuxiliaryParams:
     of the highest univariate F-score against the labels of its train rows, and predictions read the same
     features. Unlike `max_features`, which skips the model, it reduces the data so the model can fit. The
     feature and cell constraints count the kept features."""
+    subsample_rows: int | None = field(default=None, metadata=_WRAPPER_ONLY)
+    """If specified, a fit on more than `subsample_rows` train rows fits on a sample of that many: whole groups when
+    the fit gets `groups` (a bag fitted with `groups` passes them), else each class's share of the rows, seeded by
+    the model's random seed. Validation rows are not sampled. Unlike `max_rows`, which skips the model, it reduces
+    the data so the model can fit. The row and cell constraints count the sample."""
+    subsample_cells: int | None = field(default=None, metadata=_WRAPPER_ONLY)
+    """If specified, a fit on more than `subsample_cells` train cells (rows x features, after
+    `keep_top_features`) fits on a sample of the rows within them, drawn as for `subsample_rows`. Unlike
+    `max_cells`, which skips the model, it reduces the data so the model can fit."""
     max_classes: int | None = field(default=None, metadata=_WRAPPER_ONLY)
     """If specified, raises an AssertionError at fit time if self.num_classes > max_classes."""
     problem_types: list[str] | None = field(default=None, metadata=_WRAPPER_ONLY)

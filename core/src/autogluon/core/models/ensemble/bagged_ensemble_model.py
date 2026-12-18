@@ -66,6 +66,7 @@ class BaggedEnsembleModel(AbstractModel):
     _oof_filename = "oof.pkl"
     _oof_per_fold_dirname = "oof_per_fold"
     seed_name = "model_random_seed"
+    uses_groups = True  # `_fit` splits the folds by `groups`
 
     _default_auxiliary_params_extra = dict(
         drop_unique=False,  # TODO: Get the value from child instead

@@ -1,5 +1,7 @@
-"""`ag.keep_top_features` fits a wider table on its features of the highest F-score instead of skipping the model, and
-a bag fitted with `groups` gives them to the fit of each fold of a model that reads them (`uses_groups`)."""
+"""`ag.keep_top_features` fits a wider table on its features of the highest F-score, and `ag.subsample_rows` and
+`ag.subsample_cells` fit a longer one on a row sample (whole groups when the fit gets them), instead of skipping the
+model like `ag.max_features`, `ag.max_rows` and `ag.max_cells`. A bag fitted with `groups` gives each fold the groups
+of its train rows, which reach `_fit` of a model that reads them (`uses_groups`)."""
 
 import numpy as np
 import pandas as pd
@@ -15,7 +17,7 @@ class _Records(AbstractModel):
 
     def _fit(self, X, y, groups=None, **kwargs):
         X = self.preprocess(X, is_train=True)
-        self.fit_columns, self.fit_groups = list(X.columns), groups
+        self.fit_columns, self.fit_groups, self.fit_index = list(X.columns), groups, list(X.index)
         self.model = float(np.mean(y))
 
     def _predict_proba(self, X, **kwargs):
@@ -104,3 +106,48 @@ def test_a_row_sample_keeps_whole_groups_or_each_class_share():
     assert len(rows) == 40 and (y[rows] == 1).sum() == 10
     assert np.array_equal(rows, np.sort(rows))
     assert np.array_equal(subsample_positions(10, 20), np.arange(10))
+
+
+def test_a_row_sample_fits_on_that_many_rows_where_max_rows_skips(tmp_path):
+    X, y = _data(n_rows=200)
+    with pytest.raises(ConstraintViolationError):
+        _model(tmp_path, **{"ag.max_rows": 50}).validate_fit_args(X=X, y=y)
+    model = _model(tmp_path, **{"ag.max_rows": 50, "ag.subsample_rows": 50})
+    model.fit(X=X, y=y, random_seed=3)
+    again = _model(tmp_path / "again", **{"ag.subsample_rows": 50})
+    again.fit(X=X, y=y, random_seed=3)
+    assert len(model.fit_index) == 50 and model.fit_index == again.fit_index  # seeded by the model's seed
+    assert model.fit_index == sorted(model.fit_index)  # the rows keep their order
+
+
+def test_a_cell_sample_counts_the_kept_features(tmp_path):
+    X, y = _data(n_rows=200, n_cols=12)
+    model = _model(tmp_path, **{"ag.subsample_cells": 400, "ag.keep_top_features": 4})
+    model.fit(X=X, y=y)
+    assert len(model.fit_index) == 100 and len(model.fit_columns) == 4
+    with pytest.raises(ConstraintViolationError):
+        _model(tmp_path, **{"ag.max_cells": 1000}).validate_fit_args(X=X, y=y)
+    _model(tmp_path, **{"ag.max_cells": 1000, "ag.subsample_cells": 1000}).validate_fit_args(X=X, y=y)
+
+
+def test_a_bagged_row_sample_keeps_whole_groups(tmp_path):
+    X, y = _data(n_rows=120)
+    groups = pd.Series(np.repeat(np.arange(24), 5), name="g")
+    for cls in (_ReadsGroups, _Records):
+        bag = BaggedEnsembleModel(
+            model_base=_model(tmp_path / cls.__name__, cls, **{"ag.subsample_rows": 52}),
+            path=str(tmp_path / cls.__name__),
+            name="bag",
+            hyperparameters={
+                "use_child_oof": False,
+                "save_bag_folds": True,
+                "fold_fitting_strategy": "sequential_local",
+            },
+        )
+        bag.fit(X=X, y=y, groups=groups)
+        for name in bag.models:
+            child = bag.load_child(name)
+            fit_groups = groups.loc[child.fit_index]
+            assert len(child.fit_index) == 50 and fit_groups.value_counts().eq(5).all()
+            if cls is _ReadsGroups:
+                assert child.fit_groups.index.tolist() == child.fit_index
