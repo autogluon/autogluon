@@ -596,9 +596,12 @@ mean_absolute_percentage_error = make_scorer(
 mean_absolute_percentage_error.add_alias("mape")
 
 
-def smape_func(y_true, y_pred) -> float:
+def smape_func(y_true, y_pred, sample_weight=None) -> float:
     epsilon = np.finfo(np.float64).eps
-    return np.average(np.abs(y_pred - y_true) / np.maximum(np.abs(y_true) + np.abs(y_pred), epsilon))
+    return np.average(
+        np.abs(y_pred - y_true) / np.maximum(np.abs(y_true) + np.abs(y_pred), epsilon),
+        weights=sample_weight,
+    )
 
 
 symmetric_mean_absolute_percentage_error = make_scorer(

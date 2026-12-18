@@ -373,7 +373,7 @@ def confusion_matrix(solution, prediction, labels=None, weights=None, normalize=
 
 # TODO Add the "labels" option to metrics that will require the label map.
 #  We will need to update how we use those metrics accordingly.
-def quadratic_kappa(y_true, y_pred):
+def quadratic_kappa(y_true, y_pred, sample_weight=None):
     """Calculate the cohen kappa score with quadratic weighting scheme.
 
     This is also known as "quadratic kappa" in the Kaggle competitions
@@ -388,6 +388,9 @@ def quadratic_kappa(y_true, y_pred):
         Shape (#samples,)
     y_pred
         Shape (#samples, #class) or (#samples,)
+    sample_weight
+        Shape (#samples,), optional sample weights, as in
+        sklearn.metrics.cohen_kappa_score.
 
     Returns
     -------
@@ -401,7 +404,7 @@ def quadratic_kappa(y_true, y_pred):
         else:
             labels = np.arange(y_pred.shape[1])
         y_pred = np.argmax(y_pred, axis=-1)
-    return cohen_kappa_score(y_true, y_pred, labels=labels, weights="quadratic")
+    return cohen_kappa_score(y_true, y_pred, labels=labels, weights="quadratic", sample_weight=sample_weight)
 
 
 # Refer to https://github.com/scikit-learn/scikit-learn/blame/f3f51f9b611bf873bd5836748647221480071a87/sklearn/metrics/_ranking.py#L985-L1000
