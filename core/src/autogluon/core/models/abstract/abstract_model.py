@@ -791,6 +791,15 @@ class AbstractModel(ModelBase, Tunable):
         n_keep = self.params_aux.get("keep_top_features", None) if self.params_aux else None
         return X if n_keep is None or X.shape[1] <= n_keep else X.iloc[:, :n_keep]
 
+    @staticmethod
+    def _features_for_estimate_static(X: pd.DataFrame, hyperparameters: dict | None) -> pd.DataFrame:
+        """`X` on as many features as `ag.keep_top_features` in `hyperparameters` keeps, for a static estimate."""
+        hyperparameters = hyperparameters or {}
+        n_keep = hyperparameters.get("ag.keep_top_features", None)
+        if n_keep is None:
+            n_keep = (hyperparameters.get("ag_args_fit", None) or {}).get("keep_top_features", None)
+        return X if n_keep is None or X.shape[1] <= n_keep else X.iloc[:, :n_keep]
+
     #: Whether the model's `_fit` takes `groups`: the group of each train row (a `pd.Series`). A bag fitted with
     #: `groups` passes the groups of its train rows to the `fit` of each fold, which samples whole groups with
     #: `ag.subsample_rows` and hands them on to `_fit` only for such a model, so one that samples rows inside its
@@ -3242,6 +3251,7 @@ class AbstractModel(ModelBase, Tunable):
             num_classes = cls._infer_num_classes(y=y, problem_type=problem_type)
         if hyperparameters is None:
             hyperparameters = {}
+        X = cls._features_for_estimate_static(X, hyperparameters)
         hyperparameters = cls._get_model_params_static(
             hyperparameters=hyperparameters, convert_search_spaces_to_default=True
         )
@@ -3341,6 +3351,7 @@ class AbstractModel(ModelBase, Tunable):
             num_classes = cls._infer_num_classes(y=y, problem_type=problem_type)
         if hyperparameters is None:
             hyperparameters = {}
+        X = cls._features_for_estimate_static(X, hyperparameters)
         hyperparameters = cls._get_model_params_static(
             hyperparameters=hyperparameters, convert_search_spaces_to_default=True
         )
@@ -3436,6 +3447,7 @@ class AbstractModel(ModelBase, Tunable):
             num_classes = cls._infer_num_classes(y=y, problem_type=problem_type)
         if hyperparameters is None:
             hyperparameters = {}
+        X = cls._features_for_estimate_static(X, hyperparameters)
         hyperparameters = cls._get_model_params_static(
             hyperparameters=hyperparameters, convert_search_spaces_to_default=True
         )
@@ -4304,7 +4316,12 @@ class AbstractModel(ModelBase, Tunable):
 
     @property
     def _features(self) -> list[str]:
-        return self._features_internal
+        """The features the model fits on: without the ones `ag.keep_top_features` dropped once a fit picked them."""
+        kept = getattr(self, "_kept_features", None)
+        if self._features_internal is None or kept is None:
+            return self._features_internal
+        kept = set(kept)
+        return [feature for feature in self._features_internal if feature in kept]
 
     def _get_model_base(self):
         return self

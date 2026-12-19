@@ -72,6 +72,36 @@ def test_the_feature_constraints_and_the_memory_estimate_count_the_kept_features
     assert capped.estimate_memory_usage(X=X) < plain.estimate_memory_usage(X=X)
 
 
+def test_the_static_estimates_count_the_kept_features():
+    X, y = _data(n_cols=40)
+
+    class _Static(_Records):
+        @classmethod
+        def _estimate_memory_usage_static(cls, *, X, **kwargs):
+            return X.shape[0] * X.shape[1]
+
+        @classmethod
+        def _estimate_gpu_memory_usage_static(cls, *, X, **kwargs):
+            return X.shape[1]
+
+    static = {"X": X, "y": y, "problem_type": "regression"}
+    assert _Static.estimate_memory_usage_static(**static) == 200 * 40
+    assert _Static.estimate_memory_usage_static(**static, hyperparameters={"ag.keep_top_features": 4}) == 200 * 4
+    by_args = {"ag_args_fit": {"keep_top_features": 4}}
+    assert _Static.estimate_memory_usage_static(**static, hyperparameters=by_args) == 200 * 4
+    assert _Static.estimate_gpu_memory_usage_static(**static, hyperparameters={"ag.keep_top_features": 4}) == 4
+
+
+def test_the_model_names_only_the_kept_features_after_a_capped_fit(tmp_path):
+    X, y = _data()
+    model = _model(tmp_path, **{"ag.keep_top_features": 3})
+    model.fit(X=X, y=y)
+    assert model._features == ["c3", "c7", "c10"]  # what a model counts its features from (e.g. pairs per feature)
+    plain = _model(tmp_path / "plain")
+    plain.fit(X=X, y=y)
+    assert plain._features == list(X.columns)
+
+
 def test_a_bag_gives_each_fold_the_groups_of_its_train_rows_only_when_the_model_reads_them(tmp_path):
     X, y = _data(n_rows=120)
     groups = pd.Series(np.repeat(np.arange(24), 5), name="g")
