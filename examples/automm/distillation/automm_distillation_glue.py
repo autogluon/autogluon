@@ -20,6 +20,14 @@ GLUE_METRICS = {
 }
 
 
+def parse_bool(value):
+    if value.lower() in ("true", "1", "yes"):
+        return True
+    if value.lower() in ("false", "0", "no"):
+        return False
+    raise argparse.ArgumentTypeError("expected true or false")
+
+
 def get_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--glue_task", default="qnli", type=str)
@@ -32,7 +40,7 @@ def get_parser():
     parser.add_argument("--temperature", default=5.0, type=float)
     parser.add_argument("--hard_label_weight", default=0.1, type=float)
     parser.add_argument("--soft_label_weight", default=1.0, type=float)
-    parser.add_argument("--train_nodistill", default=True, type=bool,
+    parser.add_argument("--train_nodistill", default=True, type=parse_bool,
                         help="Whether to train the student model without distillation.")
     parser.add_argument("--softmax_regression_weight", default=0.1, type=float)
     parser.add_argument("--output_feature_loss_weight", default=0.01, type=float)
