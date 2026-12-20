@@ -112,7 +112,7 @@ class XGBoostModel(AbstractModel):
                 )
                 self._feature_names_internal = [f"f{i}" for i in range(X.shape[1])] if needs_remap else None
             # Keep public feature names intact while satisfying XGBoost's naming restrictions.
-            names = getattr(self, "_feature_names_internal", None)
+            names = self._feature_names_internal
             if names is not None:
                 if len(names) != X.shape[1]:
                     raise ValueError("XGBoost feature count does not match the fitted feature names")

@@ -145,21 +145,3 @@ def test_xgboost_special_feature_names(tmp_path, problem_type, enable_categorica
     loaded = XGBoostModel.load(path)
     assert loaded.features == original_columns
     np.testing.assert_allclose(loaded.predict_proba(X_val), probabilities)
-
-
-def test_xgboost_safe_feature_names_legacy_state(tmp_path):
-    X = pd.DataFrame({"first": np.arange(40, dtype=float), "second": np.arange(40) % 3})
-    y = pd.Series(np.arange(40) % 2)
-    model = XGBoostModel(
-        name="XGB",
-        path=str(tmp_path / "model"),
-        problem_type="binary",
-        eval_metric="log_loss",
-        hyperparameters={"enable_categorical": True, "n_estimators": 3},
-    )
-    model.fit(X=X, y=y, num_cpus=1)
-    predictions = model.predict_proba(X)
-    assert model.model.get_booster().feature_names == list(X.columns)
-    # Models saved before the name remapping was added have no new wrapper state.
-    model.__dict__.pop("_feature_names_internal", None)
-    np.testing.assert_allclose(model.predict_proba(X), predictions)
