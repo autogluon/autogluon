@@ -32,6 +32,7 @@ class XGBoostModel(AbstractModel):
     ag_name = "XGBoost"
     ag_priority = 40
     seed_name = "seed"
+    _default_ag_args_ensemble_extra = {"vary_seed_across_folds": True}  # trained: a seed per fold model
     _supported_problem_types = ["binary", "multiclass", "regression", "softclass"]
 
     _default_auxiliary_params_extra = dict(
@@ -93,12 +94,16 @@ class XGBoostModel(AbstractModel):
             # happens to observe, so predict-time codes for levels unobserved at fit would be
             # rejected). Categories unseen at fit and missing values become NaN (missing).
             if self._category_mapping is not None:
+                encoded = {}
                 for col in self._cat_col_names:
                     mapping = self._category_mapping[col]
                     # unseen categories and NaN map to -1, which the declared range excludes,
                     # so pandas turns them into NaN
                     codes = X[col].astype(object).map(mapping).fillna(-1).astype(int)
-                    X[col] = pd.Categorical(codes, categories=range(len(mapping)))
+                    encoded[col] = pd.Categorical(codes, categories=range(len(mapping)))
+                # A new frame: X can be the caller's frame or a slice of it (a fold of a bag), and
+                # writing a column into a slice raises under pandas' mode.chained_assignment="raise".
+                X = X.assign(**encoded)
 
             if is_train:
                 needs_remap = any(

@@ -68,6 +68,38 @@ def test_xgboost_enable_categorical_predict_time_categories():
     assert len(y_pred_proba_novel) == len(X_test_novel)
 
 
+def test_xgboost_enable_categorical_leaves_the_given_frame_alone():
+    """The ordinal encoding of enable_categorical=True writes to a new frame, never to the one it is given.
+
+    A fold of a bag is a slice of the train frame. Writing a column into a slice is a chained
+    assignment: pandas warns by default, and raises once ``mode.chained_assignment`` is ``"raise"``,
+    which ``fastai.tabular.core`` sets on import. So XGBoost failed in every process that had
+    imported fastai before.
+    """
+    rng = np.random.default_rng(0)
+    n = 120
+    levels = ["a", "b", "c"]
+    X = pd.DataFrame({"num": rng.normal(size=n), "cat": pd.Categorical(rng.choice(levels, size=n), categories=levels)})
+    y = pd.Series(rng.integers(0, 2, size=n))
+    X_train, y_train, X_test = X.iloc[:100], y.iloc[:100], X.iloc[100:]
+    before = X.copy()
+    model = XGBoostModel(
+        name="XGB",
+        path="",
+        problem_type="binary",
+        eval_metric=get_metric("log_loss", problem_type="binary"),
+        hyperparameters={"enable_categorical": True, "n_estimators": 10},
+    )
+
+    with pd.option_context("mode.chained_assignment", "raise"):
+        model.fit(X=X_train, y=y_train)
+        y_pred_proba = model.predict_proba(X_test)
+
+    assert len(y_pred_proba) == len(X_test)
+    pd.testing.assert_frame_equal(X, before)
+    pd.testing.assert_frame_equal(X_train, before.iloc[:100])
+
+
 @pytest.mark.parametrize("problem_type", ["binary", "multiclass", "regression"])
 @pytest.mark.parametrize("enable_categorical", [True, False])
 def test_xgboost_special_feature_names(tmp_path, problem_type, enable_categorical):

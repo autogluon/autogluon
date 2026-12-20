@@ -4,6 +4,7 @@ import copy
 import inspect
 import logging
 import os
+import shutil
 import time
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
@@ -17,6 +18,7 @@ from autogluon.common.utils.cv_splitter import CVSplitter
 from autogluon.common.utils.distribute_utils import DistributedContext
 from autogluon.common.utils.log_utils import DuplicateFilter
 from autogluon.common.utils.try_import import try_import_ray
+from autogluon.features.utils import get_smallest_valid_dtype_int
 
 from ...constants import BINARY, MULTICLASS, QUANTILE, REFIT_FULL_SUFFIX, REGRESSION, SOFTCLASS
 from ...hpo.exceptions import EmptySearchSpace
@@ -62,6 +64,7 @@ class BaggedEnsembleModel(AbstractModel):
     """
 
     _oof_filename = "oof.pkl"
+    _oof_per_fold_dirname = "oof_per_fold"
     seed_name = "model_random_seed"
 
     _default_auxiliary_params_extra = dict(
@@ -90,6 +93,16 @@ class BaggedEnsembleModel(AbstractModel):
         self.models = []
         self._oof_pred_proba = None
         self._oof_pred_model_repeats = None
+        # With `oof_per_fold`: each fold model's predictions on its own validation rows, in child order, kept flat as
+        # {"rows", "pred", "offsets", "n_rows"}: fold i's validation row positions are rows[offsets[i]:offsets[i + 1]]
+        # (in the smallest unsigned integer type for the bag's `n_rows` rows) and its predictions the same slice of
+        # pred. They are the only out-of-fold predictions saved, as part files in `utils/oof_per_fold/` (one per save
+        # that added folds): the pooled arrays above are derived from them (`_pooled_oof`), in memory after each fit
+        # and when loaded.
+        self._oof_per_fold: dict[str, np.ndarray] | None = None
+        # Where the per-fold predictions were last saved or read from, and how many folds that holds: a save there
+        # writes only the folds added since as a new part file; a save anywhere else writes them all again.
+        self._oof_per_fold_saved: tuple[str, int] | None = None
         self._n_repeats = (
             0  # Number of n_repeats with at least 1 model fit, if kfold=5 and 8 models have been fit, _n_repeats is 2
         )
@@ -129,6 +142,9 @@ class BaggedEnsembleModel(AbstractModel):
         # `validation_folds`): it predicts from those folds and has no out-of-fold prediction for the rows of the
         # others, and a later fit with `k_fold_start=_k_fold_end` fits the rest.
         self._folds_pending = False
+        # A partial set (`validation_folds`) of a `refit_folds` bag whose time-limited refit did not fit: the bag
+        # predicts from those folds, and is neither refit nor completed.
+        self._refit_folds_fallback = False
 
         self._predict_n_size_lst = None  # A list of the predict row count for each child, useful to calculate the expected inference throughput of the bag.
 
@@ -148,9 +164,16 @@ class BaggedEnsembleModel(AbstractModel):
             "stratify": "auto",
             "bin": "auto",
             "n_bins": None,
-            "vary_seed_across_folds": False,  # If True, the seed used for each fold will be varied across folds.
+            # If True, the seed used for each fold will be varied across folds. This is the default for a
+            # child model that declares nothing; AutoGluon's models declare it themselves, True for trained
+            # (or fine-tuned) models and False for pretrained in-context ones
+            # (`AbstractModel._get_default_ag_args_ensemble`).
+            "vary_seed_across_folds": False,
             "model_random_seed": 0,
             "custom_splits": None,
+            # If True, keep each fold model's out-of-fold predictions on its validation rows apart
+            # (`predict_proba_oof_per_fold`), next to the pooled ones (`predict_proba_oof`, unchanged).
+            "oof_per_fold": False,
         }
         for param, val in default_params.items():
             self._set_default_param_value(param, val)
@@ -252,6 +275,92 @@ class BaggedEnsembleModel(AbstractModel):
         # TODO: Require is_valid == True (add option param to ignore is_valid)
         return self._predict_proba_oof(self._oof_pred_proba, self._oof_pred_model_repeats)
 
+    def predict_proba_oof_per_fold(self) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Each fold model's out-of-fold predictions, in child order: (positions of its validation rows as int64, its
+        predictions on them, a view into one array of every fold's predictions). The folds are those of
+        `get_oof_fold_val_idx`, and `predict_proba_oof` is the per-row average of these predictions. A bag with a
+        single child has one entry over every row.
+
+        Only kept when the bag was fit with `oof_per_fold=True`.
+        """
+        if not self.params.get("oof_per_fold", False):
+            raise AssertionError(
+                f"{self.name} keeps no per-fold out-of-fold predictions: fit it with `oof_per_fold=True`."
+            )
+        self._load_oof_per_fold()
+        return [(rows.astype(np.int64), pred) for rows, pred in self._oof_folds(self._oof_per_fold)]
+
+    @staticmethod
+    def _oof_folds(per_fold: dict[str, np.ndarray], start: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
+        """(row positions, predictions) of each fold of `per_fold` (`_oof_per_fold`'s layout) from fold `start` on,
+        as views."""
+        rows, pred, offsets = per_fold["rows"], per_fold["pred"], per_fold["offsets"]
+        return [(rows[begin:end], pred[begin:end]) for begin, end in zip(offsets[start:-1], offsets[start + 1 :])]
+
+    @staticmethod
+    def _append_oof_folds(
+        per_fold: dict[str, np.ndarray] | None, folds: list[tuple[np.ndarray, np.ndarray]], n_rows: int
+    ) -> dict:
+        """`per_fold` (`_oof_per_fold`'s flat layout, or None) with `folds`, (row positions, predictions) per fold,
+        appended, for a bag of `n_rows` rows."""
+        sizes = np.array([len(rows) for rows, _ in folds], dtype=np.int64)
+        offsets = np.zeros(1, dtype=np.int64) if per_fold is None else per_fold["offsets"]
+        previous = [] if per_fold is None else [per_fold]
+        return {
+            "rows": np.concatenate([p["rows"] for p in previous] + [rows for rows, _ in folds]),
+            "pred": np.concatenate([p["pred"] for p in previous] + [pred for _, pred in folds]),
+            "offsets": np.concatenate([offsets, offsets[-1] + np.cumsum(sizes)]),
+            "n_rows": n_rows,
+        }
+
+    @staticmethod
+    def _pooled_oof(per_fold: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+        """The pooled out-of-fold arrays (per-row sum of the predictions and number of folds) of `per_fold`
+        (`_oof_per_fold`'s layout), summed in child order."""
+        oof_pred_proba = np.zeros((per_fold["n_rows"], *per_fold["pred"].shape[1:]), dtype=np.float64)
+        oof_pred_model_repeats = np.zeros(per_fold["n_rows"], dtype=np.uint8)
+        for rows, pred in BaggedEnsembleModel._oof_folds(per_fold):  # a fold's rows are unique; folds share rows
+            oof_pred_proba[rows] += pred
+            oof_pred_model_repeats[rows] += 1
+        return oof_pred_proba, oof_pred_model_repeats
+
+    @classmethod
+    def _oof_per_fold_dir(cls, path: str) -> str:
+        return os.path.join(path, "utils", cls._oof_per_fold_dirname)
+
+    @classmethod
+    def _read_oof_per_fold(cls, path: str, verbose: bool = True) -> dict[str, np.ndarray]:
+        """The per-fold out-of-fold predictions saved under the bag at `path`: its part files, in order, as one."""
+        directory = cls._oof_per_fold_dir(path)
+        names = sorted((f for f in os.listdir(directory) if f.startswith("part-")), key=lambda f: int(f[5:-4]))
+        parts = [load_pkl.load(path=os.path.join(directory, name), verbose=verbose) for name in names]
+        folds = [fold for part in parts for fold in cls._oof_folds(part)]
+        return cls._append_oof_folds(None, folds, n_rows=parts[-1]["n_rows"])
+
+    def _save_oof_per_fold(self, path: str):
+        """Save the per-fold predictions under the bag at `path`: the folds added since they were last saved or read
+        there as a new part file, or, if they were last saved elsewhere or not at all, all of them, replacing any
+        part files there."""
+        directory = self._oof_per_fold_dir(path)
+        n_folds = len(self._oof_per_fold["offsets"]) - 1
+        if self._oof_per_fold_saved is not None and self._oof_per_fold_saved[0] == path:
+            start = self._oof_per_fold_saved[1]
+        else:
+            start = 0
+            shutil.rmtree(directory, ignore_errors=True)
+        if start < n_folds:
+            os.makedirs(directory, exist_ok=True)
+            part_index = len([f for f in os.listdir(directory) if f.startswith("part-")])
+            begin = self._oof_per_fold["offsets"][start]
+            part = {
+                "rows": self._oof_per_fold["rows"][begin:],
+                "pred": self._oof_per_fold["pred"][begin:],
+                "offsets": self._oof_per_fold["offsets"][start:] - begin,
+                "n_rows": self._oof_per_fold["n_rows"],
+            }
+            save_pkl.save(path=os.path.join(directory, f"part-{part_index:03d}.pkl"), object=part)
+        self._oof_per_fold_saved = (path, n_folds)
+
     @staticmethod
     def _predict_proba_oof(oof_pred_proba, oof_pred_model_repeats, return_type=np.float32) -> np.array:
         """Average each row's fold predictions, emitting NaN for rows no fold validated.
@@ -323,6 +432,7 @@ class BaggedEnsembleModel(AbstractModel):
         n_repeat_start: int = 0,
         groups: pd.Series = None,
         _skip_oof: bool = False,
+        fold_time_floor: float | None = None,
         **kwargs,
     ):
         """
@@ -374,6 +484,10 @@ class BaggedEnsembleModel(AbstractModel):
         _skip_oof : bool, default False
             If True, will not calculate the out-of-fold predictions from the fold models.
             This should be set to True when performing a bagged refit.
+        fold_time_floor : float, default None
+            When continuing a set (`k_fold_start > 0`, e.g. the trainer's `complete_bags`), each fold's time limit is at
+            least this multiple of the mean fit time of the folds already fit (more for a fold fit with fewer CPUs),
+            so the remaining folds train as long as those did. None keeps the usual per-fold limits.
         kwargs : dict,
             Arguments passed downstream to the fold models.
 
@@ -484,12 +598,22 @@ class BaggedEnsembleModel(AbstractModel):
                 # A first set fit only up to `k_fold_end` (the trainer's `validation_folds`) refits from the folds
                 # it has: they provide the out-of-fold predictions of their rows, the refit the predictions.
                 save_bag_folds = False
+                # Only a partial set's refit (`validation_folds`) is time-limited, with its folds kept as the fallback.
+                time_limit_refit_folds = kwargs.get("time_limit", None) if k_fold_end < k_fold else None
+                time_start_refit_folds = time.time()
                 if kwargs.get("time_limit", None) is not None:
                     fold_start = n_repeat_start * k_fold + k_fold_start
                     fold_end = (n_repeats - 1) * k_fold + k_fold_end
                     folds_to_fit = fold_end - fold_start
-                    # Reserve time for final refit model
-                    kwargs["time_limit"] = kwargs["time_limit"] * folds_to_fit / (folds_to_fit + 1.2)
+                    # Reserve time for final refit model: its estimate when the child has one, else 1.2 folds' share
+                    refit_time = self._estimate_refit_time(X=X, y=y, num_gpus=kwargs.get("num_gpus"))
+                    if refit_time is None:
+                        kwargs["time_limit"] = kwargs["time_limit"] * folds_to_fit / (folds_to_fit + 1.2)
+                    else:
+                        kwargs["time_limit"] = kwargs["time_limit"] - refit_time
+                    # The refit gets the time the folds leave and may not fit in it: the folds are kept until it has,
+                    # so a bag whose refit runs out of time predicts from its folds.
+                    save_bag_folds = time_limit_refit_folds is not None
             self._fit_folds(
                 X=X,
                 y=y,
@@ -503,6 +627,8 @@ class BaggedEnsembleModel(AbstractModel):
                 n_repeat_start=n_repeat_start,
                 save_folds=save_bag_folds,
                 groups=groups,
+                fold_time_floor=fold_time_floor,
+                refit=bool(refit_folds) or self._refit_folds_pending,
                 **kwargs,
             )
             # FIXME: Cleanup self
@@ -510,11 +636,32 @@ class BaggedEnsembleModel(AbstractModel):
             if refit_folds:
                 refit_template = self.convert_to_refit_full_template(name_suffix=None)
                 refit_template.params["use_child_oof"] = False
-                kwargs["time_limit"] = None
-                # _skip_oof=True to avoid inferring on training data needlessly.
-                refit_template.fit(X=X, y=y, k_fold=1, _skip_oof=True, **kwargs)
+                if time_limit_refit_folds is None:
+                    kwargs["time_limit"] = None
+                else:
+                    kwargs["time_limit"] = time_limit_refit_folds - (time.time() - time_start_refit_folds)
+                try:
+                    if kwargs["time_limit"] is not None and kwargs["time_limit"] <= 0:
+                        raise TimeLimitExceeded
+                    # _skip_oof=True to avoid inferring on training data needlessly.
+                    refit_template.fit(X=X, y=y, k_fold=1, _skip_oof=True, **kwargs)
+                except TimeLimitExceeded:
+                    logger.log(
+                        20,
+                        f"\tNo time left to refit {self.name} on all rows: it predicts from its {self.n_children} fold(s).",
+                    )
+                    self._refit_folds_fallback = True
+                    return self
+                if save_bag_folds:
+                    # the refit replaces the folds kept for the fallback
+                    refit_children = set(refit_template.models)
+                    for child in self.models:
+                        name = child if isinstance(child, str) else child.name
+                        if name not in refit_children:
+                            shutil.rmtree(os.path.join(self.path, name), ignore_errors=True)
                 refit_template._oof_pred_proba = self._oof_pred_proba
                 refit_template._oof_pred_model_repeats = self._oof_pred_model_repeats
+                refit_template._oof_per_fold = self._oof_per_fold
                 # These OOF predictions were made by the folds fit just above, not by the refit's
                 # single child, and `refit_template`'s own splitter knows nothing about them.
                 # Record the provenance, and carry the folds' validation indices over so each OOF
@@ -526,6 +673,23 @@ class BaggedEnsembleModel(AbstractModel):
                 return refit_template
             else:
                 return self
+
+    def _estimate_refit_time(self, X: pd.DataFrame, y: pd.Series, num_gpus=None) -> float | None:
+        """Seconds the refit on all of `X` (`refit_folds`) is estimated to take, None when the child defines no
+        fit-time estimate (see `AbstractModel.estimate_fit_time`). The refit predicts nothing during its fit."""
+        model_base = self._get_model_base()
+        if not model_base.can_estimate_fit_time_static():
+            return None
+        hyperparameters = copy.deepcopy(model_base.get_params()["hyperparameters"])
+        model_base._apply_refit_hyperparameters(hyperparameters)
+        return model_base.estimate_fit_time_static(
+            X=X,
+            y=y,
+            hyperparameters=hyperparameters,
+            problem_type=self.problem_type,
+            num_classes=self.num_classes,
+            num_gpus=num_gpus,
+        )
 
     def get_oof_fold_val_idx(self, X: pd.DataFrame, y: pd.Series) -> list[np.ndarray]:
         """Validation rows behind this model's OOF predictions, one entry per child.
@@ -951,6 +1115,12 @@ class BaggedEnsembleModel(AbstractModel):
                     X=X
                 )  # TODO: Cheater value, will be overfit to valid set
             self._oof_pred_model_repeats = np.ones(shape=len(X), dtype=np.uint8)
+            if self.params.get("oof_per_fold", False):  # the single child is the one fold, over every row
+                row_dtype = get_smallest_valid_dtype_int(min_val=0, max_val=max(len(X) - 1, 0))
+                self._oof_per_fold = self._append_oof_folds(
+                    None, [(np.arange(len(X), dtype=row_dtype), self._oof_pred_proba)], n_rows=len(X)
+                )
+                self._oof_pred_proba, self._oof_pred_model_repeats = self._pooled_oof(self._oof_per_fold)
         model_base.record_predict_info(X=X)
         model_base.reduce_memory_size(remove_fit=True, remove_info=False, requires_save=True)
         if not self.save_bag_folds:
@@ -1034,6 +1204,8 @@ class BaggedEnsembleModel(AbstractModel):
         groups=None,
         num_cpus: int = None,
         num_gpus: float = None,
+        fold_time_floor: float | None = None,
+        refit: bool = False,
         **kwargs,
     ):
         # This bag's `validate_fit_args` already validated the fit constraints against the full
@@ -1072,6 +1244,9 @@ class BaggedEnsembleModel(AbstractModel):
         fold_fit_args_list = [dict(fold_ctx=fold_ctx) for fold_ctx in fold_fit_args_list]
 
         oof_pred_proba, oof_pred_model_repeats = self._construct_empty_oof(X=X, y=y)
+        # With `oof_per_fold`, the strategy files each fold's predictions here by fold name, as folds can finish in
+        # any order; they join `_oof_per_fold` in child order below.
+        oof_per_fold = {} if self.params.get("oof_per_fold", False) else None
         models = []
 
         num_folds = len(fold_fit_args_list)
@@ -1092,15 +1267,22 @@ class BaggedEnsembleModel(AbstractModel):
             models=models,
             oof_pred_proba=oof_pred_proba,
             oof_pred_model_repeats=oof_pred_model_repeats,
+            oof_per_fold=oof_per_fold,
             save_folds=save_folds,
             num_cpus=num_cpus,
             num_gpus=num_gpus,
         )
+        if fold_time_floor is not None and self.n_children and self.fit_time:
+            fold_fitting_strategy_args["time_limit_fold_min"] = fold_time_floor * self.fit_time / self.n_children
+            fold_fitting_strategy_args["time_limit_fold_min_num_cpus"] = self.fit_num_cpus_child
         # noinspection PyCallingNonCallable
         if issubclass(fold_fitting_strategy_cls, ParallelFoldFittingStrategy):
             fold_fitting_strategy_args["num_jobs"] = num_folds
             fold_fitting_strategy_args["num_folds_parallel"] = num_folds_parallel
         fold_fitting_strategy: FoldFittingStrategy = fold_fitting_strategy_cls(**fold_fitting_strategy_args)
+        if refit:
+            # the bag refits on all rows after its folds (`refit_folds`): a refit that cannot fit skips the model now
+            fold_fitting_strategy.validate_refit_gpu_memory_usage()
 
         if isinstance(fold_fitting_strategy, ParallelFoldFittingStrategy):
             num_parallel_jobs = fold_fitting_strategy.num_parallel_jobs
@@ -1152,7 +1334,14 @@ class BaggedEnsembleModel(AbstractModel):
             )
         self._bagged_mode = True
 
-        if self._oof_pred_proba is None:
+        if oof_per_fold is not None:  # the pooled arrays derive from the folds, in child order
+            self._oof_per_fold = self._append_oof_folds(
+                self._oof_per_fold,
+                [oof_per_fold[fold_fit_args["fold_ctx"]["model_name_suffix"]] for fold_fit_args in fold_fit_args_list],
+                n_rows=len(X),
+            )
+            self._oof_pred_proba, self._oof_pred_model_repeats = self._pooled_oof(self._oof_per_fold)
+        elif self._oof_pred_proba is None:
             self._oof_pred_proba = oof_pred_proba
             self._oof_pred_model_repeats = oof_pred_model_repeats
         else:
@@ -1666,6 +1855,9 @@ class BaggedEnsembleModel(AbstractModel):
 
     @classmethod
     def load_oof(cls, path: str, verbose: bool = True) -> np.array:
+        if os.path.isdir(cls._oof_per_fold_dir(path)):  # an `oof_per_fold` bag saves only its folds' predictions
+            oof_pred_proba, oof_pred_model_repeats = cls._pooled_oof(cls._read_oof_per_fold(path, verbose=verbose))
+            return cls._predict_proba_oof(oof_pred_proba=oof_pred_proba, oof_pred_model_repeats=oof_pred_model_repeats)
         try:
             oof = load_pkl.load(path=os.path.join(path, "utils", cls._oof_filename), verbose=verbose)
             oof_pred_proba = oof["_oof_pred_proba"]
@@ -1680,10 +1872,20 @@ class BaggedEnsembleModel(AbstractModel):
     def _load_oof(self):
         if self._oof_pred_proba is not None:
             pass
+        elif self.params.get("oof_per_fold", False):
+            self._load_oof_per_fold()
+            self._oof_pred_proba, self._oof_pred_model_repeats = self._pooled_oof(self._oof_per_fold)
         else:
             oof = load_pkl.load(path=os.path.join(self.path, "utils", self._oof_filename))
             self._oof_pred_proba = oof["_oof_pred_proba"]
             self._oof_pred_model_repeats = oof["_oof_pred_model_repeats"]
+
+    def _load_oof_per_fold(self):
+        """Read the per-fold out-of-fold predictions (`oof_per_fold`) from their part files, unless they are in
+        memory."""
+        if self._oof_per_fold is None:
+            self._oof_per_fold = self._read_oof_per_fold(self.path)
+            self._oof_per_fold_saved = (self.path, len(self._oof_per_fold["offsets"]) - 1)
 
     def prepare_for_inference(self) -> None:
         """Run ``prepare_for_inference`` on every child held in memory, isolating a failing child.
@@ -1735,7 +1937,10 @@ class BaggedEnsembleModel(AbstractModel):
             for child in self.models:
                 self.save_child(model=child, path=path, verbose=False)
 
-        if save_oof and self._oof_pred_proba is not None:
+        if save_oof and self._oof_pred_proba is not None and self.params.get("oof_per_fold", False):
+            self._oof_pred_proba = None  # derived from the per-fold predictions, saved below
+            self._oof_pred_model_repeats = None
+        elif save_oof and self._oof_pred_proba is not None:
             save_pkl.save(
                 path=os.path.join(path, "utils", self._oof_filename),
                 object={
@@ -1745,6 +1950,9 @@ class BaggedEnsembleModel(AbstractModel):
             )
             self._oof_pred_proba = None
             self._oof_pred_model_repeats = None
+        if save_oof and self._oof_per_fold is not None:
+            self._save_oof_per_fold(path)
+            self._oof_per_fold = None
 
         _models = self.models
         if self.low_memory:
@@ -1772,9 +1980,12 @@ class BaggedEnsembleModel(AbstractModel):
                 os.remove(os.path.join(self.path, "utils", self._oof_filename))
             except FileNotFoundError:
                 pass
+            shutil.rmtree(self._oof_per_fold_dir(self.path), ignore_errors=True)
+            self._oof_per_fold_saved = None
             if requires_save:
                 self._oof_pred_proba = None
                 self._oof_pred_model_repeats = None
+                self._oof_per_fold = None
                 # Describes the OOF predictions just discarded, so it is dead weight without them.
                 self._oof_fold_val_idx = None
             try:
@@ -1872,12 +2083,6 @@ class BaggedEnsembleModel(AbstractModel):
             return super().get_memory_size(allow_exception=allow_exception)
         finally:
             self.models = models
-
-    def _get_memory_size(self) -> int:
-        # With the children detached the pickle holds the template, the out-of-fold predictions and
-        # bookkeeping, so the gc pass the base implementation runs to make room for a full pickle is
-        # skipped: in a loaded process it costs far more than the pickle itself.
-        return self._get_pickled_size()
 
     def validate_fit_resources(self, **kwargs):
         self._get_model_base().validate_fit_resources(**kwargs)

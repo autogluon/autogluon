@@ -117,6 +117,19 @@ class _FunctionEstimator:
         return np.full((len(X), 2), 0.5)
 
 
+class _Runner:
+    """Holds a child of the network apart from the network, like causilo's runner holds the network's blocks."""
+
+    def __init__(self, layer):
+        self.layer = layer
+
+
+class _RunnerEstimator(_FunctionEstimator):
+    def fit(self, X, y):
+        self.runner_ = _Runner(self.network.linear)
+        return super().fit(X, y)
+
+
 class Trainer:
     """A fine-tuning library: ``from_pretrained`` returns the base network every fit then trains."""
 
@@ -184,6 +197,15 @@ class FunctionModel(_Base):
             hps.get("checkpoint", "default.ckpt"), device="cpu", precision=hps.get("precision", "float32")
         )
         self.model = _FunctionEstimator(network, n_estimators=hps.get("n_estimators", 4)).fit(X, y)
+
+
+class RunnerModel(FunctionModel):
+    """The fitted estimator also references a submodule of the shared network."""
+
+    ag_key = "FAKE-RUNNER"
+
+    def _fit(self, X, y, num_cpus=1, num_gpus=0, **kwargs):
+        self.model = _RunnerEstimator(build_network("default.ckpt", device="cpu")).fit(X, y)
 
 
 class DtypeFunctionModel(_Base):
@@ -379,6 +401,25 @@ def test_function_loader_rebuilds_with_its_recorded_dtype(tmp_path, data):
     assert next(fresh.model.network.parameters()).dtype == torch.bfloat16
 
 
+def test_pickle_leaves_out_a_submodule_held_apart_from_the_network(tmp_path, data):
+    model = _fit(RunnerModel, tmp_path, data)
+    network = model.model.network
+    blob = pickle.dumps(model)
+    assert network.linear.weight.detach().numpy().tobytes() not in blob, "the submodule's weights are in the pickle"
+    assert model.model.runner_.layer is network.linear, "the live model keeps its runner"
+
+    loaded = pickle.loads(blob)
+    assert loaded.model.network is None and loaded.model.runner_.layer is None
+    loaded.prepare_for_inference()
+    assert loaded.model.network is network and loaded.model.runner_.layer is network.linear
+
+    registry.release()
+    fresh = pickle.loads(blob)
+    fresh.prepare_for_inference()
+    assert fresh.model.network is not network and len(BUILDS) == 2
+    assert fresh.model.runner_.layer is fresh.model.network.linear, "the rebuilt network's child, not a copy"
+
+
 def test_copy_per_fit_gives_every_fit_its_own_network(tmp_path, data):
     a = _fit(FineTuneModel, tmp_path, data, "a")
     b = _fit(FineTuneModel, tmp_path, data, "b")
@@ -430,6 +471,67 @@ def test_fit_device_keys_a_loader_without_a_device_input(tmp_path, data, monkeyp
 def test_memory_size_counts_the_shared_tensors(tmp_path, data):
     model = _fit(MethodModel, tmp_path, data)
     assert model._get_memory_size() == model._get_pickled_size() + registry.tensor_bytes(model.model.model_)
+
+
+def test_save_and_size_leave_the_estimators_tensors_on_their_device(tmp_path, data, monkeypatch):
+    """``save`` and the size estimate write the tensors apart, which load them back on the CPU when their
+    CUDA device is missing, so the weightless pickle copies none of them to the CPU; a plain pickle still does.
+    """
+    model = _fit(MethodModel, tmp_path, data)
+    to_cpu = []
+    detach = graph.detach_shared
+    monkeypatch.setattr(
+        graph, "detach_shared", lambda *args, **kwargs: to_cpu.append(kwargs["to_cpu"]) or detach(*args, **kwargs)
+    )
+    model._get_memory_size()
+    model.save(verbose=False)
+    pickle.dumps(model)
+    assert to_cpu == [False, False, True]
+
+    loaded = pickle.loads(pickle.dumps(model))
+    assert loaded._shared_state.paths, "loaded, its network not put back yet"
+    to_cpu.clear()
+    loaded._get_memory_size()
+    pickle.dumps(loaded)
+    assert to_cpu == [False, True], "its tensors are where the load restored them, a GPU for the tensor file"
+
+    model.model.context_ = torch.empty(4, device="meta")  # stands for a GPU tensor: a CPU copy of it raises
+    assert model._get_memory_size() > 0
+
+
+def test_save_moves_the_model_to_its_device_for_save_and_back(tmp_path, data, monkeypatch):
+    model = _fit(PlainModel, tmp_path, data, "p")
+    moves = []
+    monkeypatch.setattr(_Base, "_set_device", lambda self, device: moves.append(device))
+
+    model.save()
+    assert moves == ["cpu", "cpu"], "set_device_on_save_to, so the pickle loads without the fit's GPU"
+
+    moves.clear()
+    monkeypatch.setattr(PlainModel, "_device_for_save", lambda self: None)
+    model.save()
+    assert moves == [], "a model whose pickle loads anywhere stays where it is"
+
+
+def test_detach_shared_can_leave_tensors_where_they_are():
+    net = _Net()
+    context, owned = torch.empty(4, device="meta"), _Net().to("meta")
+    root = {"net": net, "context": context, "owned": owned, "cpu": torch.ones(2)}
+
+    copy, paths, moved = graph.detach_shared(root, [net], to_cpu=False)
+
+    assert copy["net"] is None and paths == [((("key", "net"),), 0)]
+    assert copy["context"] is context and copy["owned"] is owned and copy["cpu"] is root["cpu"]
+    assert sorted(moved) == [(("key", "context"),), (("key", "owned"),)], "returned to the model's device on load"
+
+
+@pytest.mark.skipif(not torch.cuda.is_available() or torch.cuda.device_count() < 2, reason="needs two GPUs")
+def test_move_to_brings_a_tensor_from_another_gpu_to_the_current_one():
+    root = {"context": torch.ones(2, device="cuda:1"), "net": _Net().to("cuda:1")}
+    with torch.cuda.device(0):
+        moved = graph.move_to(root, [(("key", "context"),), (("key", "net"),)], "cuda")
+    assert moved["context"].device == torch.device("cuda:0")
+    assert next(moved["net"].parameters()).device == torch.device("cuda:0")
 
 
 def test_info_block(tmp_path, data):

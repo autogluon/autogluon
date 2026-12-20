@@ -20,6 +20,7 @@ from autogluon.common.utils.log_utils import reset_logger_for_remote_call
 from autogluon.common.utils.pandas_utils import get_approximate_df_mem_usage
 from autogluon.common.utils.resource_utils import ResourceManager
 from autogluon.common.utils.try_import import try_import_ray
+from autogluon.features.utils import get_smallest_valid_dtype_int
 
 from ...pseudolabeling.pseudolabeling import assert_pseudo_column_match
 from ...ray.resources_calculator import ResourceCalculatorFactory
@@ -103,9 +104,16 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
             Number of repeats the out of folds predict probabilities has been done.
         save_folds: bool,
             Whether to save the folds to disk.
+        oof_per_fold: dict, default=None
+            With the bag's `oof_per_fold`, where each fold's (validation row positions, predictions) go, by fold name.
         time_limit_fold_ratio: float, default=0.8
             The ratio of max time limit for each fold.
             If the estimated time required exceeds this ratio, will raise TimeLimitExceed error
+        time_limit_fold_min: float, default=None
+            A floor on each fold's time limit, in seconds, for a fold fit with `time_limit_fold_min_num_cpus` CPUs: a
+            fold fit with fewer CPUs gets proportionally more. The limit never exceeds the time left.
+        time_limit_fold_min_num_cpus: int, default=None
+            The CPUs `time_limit_fold_min` is given for; None leaves the floor unscaled.
     Attributes
     ----------
         X : DataFrame
@@ -152,6 +160,9 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
         num_cpus: int,
         num_gpus: Union[int, float],
         time_limit_fold_ratio=0.8,
+        time_limit_fold_min: float | None = None,
+        time_limit_fold_min_num_cpus: int | None = None,
+        oof_per_fold: dict[str, tuple[ndarray, ndarray]] | None = None,
         **kwargs,
     ):
         self.model_base = model_base
@@ -166,10 +177,15 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
         self.models = models
         self.oof_pred_proba = oof_pred_proba
         self.oof_pred_model_repeats = oof_pred_model_repeats
+        self.oof_per_fold = oof_per_fold
+        # Row positions of the folds kept per fold, in the smallest unsigned integer type for the bag's rows
+        self._oof_row_dtype = get_smallest_valid_dtype_int(min_val=0, max_val=max(len(X) - 1, 0))
         self.bagged_ensemble_model = bagged_ensemble_model
         self.jobs = []
         self.save_folds = save_folds
         self.time_limit_fold_ratio = time_limit_fold_ratio
+        self.time_limit_fold_min = time_limit_fold_min
+        self.time_limit_fold_min_num_cpus = time_limit_fold_min_num_cpus
         self.num_cpus = num_cpus
         self.num_gpus = num_gpus
         logger.debug(f"Upper level total_num_cpus, num_gpus {self.num_cpus} | {self.num_gpus}")
@@ -180,8 +196,45 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
     def schedule_fold_model_fit(self, fold_ctx):
         raise NotImplementedError
 
+    def _floored_fold_time_limit(self, time_limit_fold: float, time_left: float, num_cpus: int | None) -> float:
+        """`time_limit_fold` raised to `time_limit_fold_min` (scaled up for a fold fit with fewer CPUs), at most
+        `time_left`."""
+        if self.time_limit_fold_min is None:
+            return time_limit_fold
+        floor = self.time_limit_fold_min
+        if self.time_limit_fold_min_num_cpus and num_cpus:
+            floor *= max(1.0, self.time_limit_fold_min_num_cpus / num_cpus)
+        return min(max(time_limit_fold, floor), time_left)
+
     def after_all_folds_scheduled(self):
         raise NotImplementedError
+
+    def _add_fold_oof(self, pred_proba: ndarray, fold_ctx: dict):
+        """Add a fold's predictions on its validation rows to the out-of-fold totals, and keep them apart by fold
+        when the bag keeps them per fold."""
+        _, val_index = fold_ctx["fold"]
+        self.oof_pred_proba[val_index] += pred_proba
+        self.oof_pred_model_repeats[val_index] += 1
+        if self.oof_per_fold is not None:
+            self.oof_per_fold[fold_ctx["model_name_suffix"]] = (val_index.astype(self._oof_row_dtype), pred_proba)
+
+    @property
+    def _fold_time_limit_ratio(self) -> float:
+        """The share of a fold's time its model is given to fit, the rest left for its out-of-fold predictions.
+
+        A model with a fit-time estimate is checked on its fit and its out-of-fold predictions together
+        (`AbstractModel._validate_fit_time`), so it is given the whole share.
+        """
+        return 1.0 if self.model_base.can_estimate_fit_time_static() else self.time_limit_fold_ratio
+
+    def validate_refit_gpu_memory_usage(self):
+        """The GPU memory check of the bag's refit on all rows, before any fold is fit.
+
+        Each fold model checks its own (k-1)/k slice, so a bag that refits on all rows would
+        otherwise fit every fold and only then skip the model, when the refit fails its check.
+        Raises NotEnoughCudaMemoryError like the refit's own check.
+        """
+        self._initialized_model_base._validate_fit_gpu_memory_usage(X=self.X, num_gpus=self.num_gpus)
 
     def _validate_user_specified_resources(self):
         # User specified value through ag_args_fit means they want this individual model to use this amount of resources
@@ -249,7 +302,7 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
         if self.time_limit is not None:
             time_left = self.time_limit - time_elapsed
             required_time_per_fold = time_left / folds_left
-            time_limit_fold = required_time_per_fold * self.time_limit_fold_ratio
+            time_limit_fold = required_time_per_fold * self._fold_time_limit_ratio
             if folds_finished > 0:
                 expected_time_required = time_elapsed * folds_to_fit / folds_finished
                 expected_remaining_time_required = expected_time_required * folds_left / folds_to_fit
@@ -257,12 +310,12 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
                     raise TimeLimitExceeded
             if time_left <= 0:
                 raise TimeLimitExceeded
+            time_limit_fold = self._floored_fold_time_limit(time_limit_fold, time_left, self.resources["num_cpus"])
         else:
             time_limit_fold = None
         return time_limit_fold
 
     def _update_bagged_ensemble(self, fold_model, pred_proba, fold_ctx):
-        _, val_index = fold_ctx["fold"]
         model_to_append = fold_model
         if not self.save_folds:
             fold_model.model = None
@@ -272,8 +325,7 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
             self.bagged_ensemble_model.save_child(fold_model, verbose=False)
             model_to_append = fold_model.name
         self.models.append(model_to_append)
-        self.oof_pred_proba[val_index] += pred_proba
-        self.oof_pred_model_repeats[val_index] += 1
+        self._add_fold_oof(pred_proba=pred_proba, fold_ctx=fold_ctx)
         self.bagged_ensemble_model._add_child_times_to_bag(model=fold_model)
         self.bagged_ensemble_model._add_child_num_cpus(num_cpus=fold_model.fit_num_cpus)
         self.bagged_ensemble_model._add_child_num_gpus(num_gpus=fold_model.fit_num_gpus)
@@ -510,6 +562,23 @@ class _UnsavedFold:
     params_trained: dict
 
 
+# Bytes of memory of its own that a Ray worker may bring into a fold fit and still be kept for the next bag.
+# A worker that is reused keeps part of what each fold fit allocated: the libraries hold on to memory, and
+# neither a garbage collection nor trimming the heap gives it back. A worker with nothing but its imports
+# holds a few hundred megabytes.
+REUSED_WORKER_MEMORY_LIMIT = 1024**3
+
+
+def _own_memory() -> int:
+    """The bytes only this process holds: its resident memory without the pages it shares with other
+    processes (the Ray object store, library code)."""
+    process = ResourceManager.get_process()
+    info = process.memory_info()
+    if hasattr(info, "shared"):  # Linux
+        return info.rss - info.shared
+    return process.memory_full_info().uss
+
+
 def _ray_fit(
     *,
     model_base: AbstractModel,
@@ -532,8 +601,12 @@ def _ray_fit(
 
     With `keep_fold`, the fold model is saved under the bag's path and handed back by name. Without
     it (a bag awaiting its refit), nothing is written and its trained parameters come back instead.
+    The last element of the result is the memory of its own the worker brought into this fit, by which
+    the next bag decides whether to reuse the workers (`_make_ray_fit`).
     """
     import ray  # ray must be present
+
+    carried_memory = _own_memory()
 
     if task_gpu_ids:
         # Set CUDA_VISIBLE_DEVICES to the assigned GPU IDs
@@ -631,6 +704,7 @@ def _ray_fit(
         fold_model.fit_num_cpus,
         fold_model.fit_num_gpus,
         None if keep_fold else dict(fold_model.params_trained),
+        carried_memory,
     )
 
 
@@ -684,6 +758,11 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
             The amount of time used to do out of folds predictions for all folds.
     """
 
+    # The most memory of its own that a worker brought into a fold of the last bag that reused its workers and
+    # returned a fold; zero once every fold of a bag returned whose workers exit after their fold. One value
+    # for the bags this process fits in parallel, as they share the workers.
+    _carried_by_workers: int = 0
+
     def __init__(
         self,
         *,
@@ -705,7 +784,10 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         self.predict_n_size_lst = None
         self.fit_num_cpus = None
         self.fit_num_gpus = None
-        self.mem_est_model = self._initialized_model_base.estimate_memory_usage(X=self.X, y=self.y)
+        # a fold is fit with no more CPUs than the bag has
+        self.mem_est_model = self._initialized_model_base.estimate_memory_usage(
+            X=self.X, y=self.y, num_cpus=self.num_cpus
+        )
         self.mem_est_data = self._estimate_data_memory_usage()
         self.mem_available = ResourceManager.get_available_virtual_mem()
         num_folds_parallel = self.folds_to_fit_in_parallel_with_mem(
@@ -718,6 +800,7 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
             user_resources_per_job=self.user_resources_per_job,
         )
         self._ray_fit = self._make_ray_fit()
+        self._carried_memory = 0  # the most a worker brought into a fold of this bag
 
     def _make_ray_fit(self):
         """The Ray remote function that fits one fold, with the worker recycling policy of this bag.
@@ -729,8 +812,24 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         on a clean process per fold for its memory hygiene (see `_run_pseudo_sequential`). CPU folds fit
         in parallel reuse their workers, so ray, autogluon and the model library are imported once per
         worker instead of inside every timed fold fit.
+
+        Reuse ends where the workers have grown. A worker keeps part of the memory of every fold it
+        fitted, so over the bags of a long fit the workers fill the machine while each fold is small.
+        When a worker brought more than `REUSED_WORKER_MEMORY_LIMIT` into a fold of the last bag, the
+        folds of this bag exit the workers they run on, and the bag after it starts on new ones and reuses
+        them. A worker that got no fold of this bag stays, and reports what it carries in a later bag.
+
+        What the workers carry is known to the process that fits the bags. With `fit_strategy="parallel"`
+        every bag is fitted by a process of its own, so there the fold workers are reused throughout.
         """
-        fresh_worker_per_fold = self.resources["num_gpus"] > 0 or self._pseudo_sequential
+        carried = ParallelFoldFittingStrategy._carried_by_workers
+        heavy_workers = carried > REUSED_WORKER_MEMORY_LIMIT
+        if heavy_workers:
+            logger.log(
+                15, f"\tFold workers carry {carried / 1024**3:.1f} GB from earlier fits: they exit after their fold."
+            )
+        fresh_worker_per_fold = self.resources["num_gpus"] > 0 or self._pseudo_sequential or heavy_workers
+        self._workers_exit = fresh_worker_per_fold
         ray_remote_kwargs = {"max_calls": 1 if fresh_worker_per_fold else 0}
         if os.getenv("RAY_DISABLE_RETRIES") == "1":
             ray_remote_kwargs["max_retries"] = 0
@@ -874,7 +973,11 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
                     fit_num_cpus,
                     fit_num_gpus,
                     params_trained,
+                    carried_memory,
                 ) = out
+                self._carried_memory = max(self._carried_memory, carried_memory)
+                if not self._workers_exit:
+                    ParallelFoldFittingStrategy._carried_by_workers = self._carried_memory
                 if params_trained is not None:
                     fold_model = _UnsavedFold(name=fold_model, params_trained=params_trained)
             assert fold_ctx is not None
@@ -925,38 +1028,51 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
             self.bagged_ensemble_model._add_child_num_gpus(num_gpus=child_num_gpus)
 
     def _run_parallel(self, X, y, X_pseudo, y_pseudo, model_base_ref, time_limit_fold, head_node_id):
-        job_refs = []
+        """Fit the folds, `num_parallel_jobs` at a time.
+
+        Ray gets a fold when one of the folds before it returned, so the folds that fit at one time are the
+        ones memory, the time limit of a fold and the GPU slots were planned for. Handing Ray every fold at
+        once leaves that number to the CPUs Ray counts: a Ray with more CPUs than the bag was given (one that
+        was running before the fit, a cluster) fits more folds at a time than the plan.
+        """
         job_fold_map = {}
+        job_slot_map = {}
         gpu_assignments = {}
+        pending = list(enumerate(self.jobs))
+        free_slots = list(range(max(1, int(self.num_parallel_jobs))))
+        unfinished = []
 
-        # spread the task
-        for task_id, job in enumerate(self.jobs):
-            fold_ctx = job
-            ref = self._fit(
-                model_base_ref=model_base_ref,
-                X_ref=X,
-                y_ref=y,
-                X_pseudo_ref=X_pseudo,
-                y_pseudo_ref=y_pseudo,
-                time_limit_fold=time_limit_fold,
-                task_id=task_id,
-                fold_ctx=fold_ctx,
-                gpu_assignments=gpu_assignments,
-                resources=self.resources,
-                resources_model=self.resources_model,
-                head_node_id=head_node_id,
-                kwargs=self.model_base_kwargs,
-            )
-            job_fold_map[ref] = fold_ctx
-            job_refs.append(ref)
+        while pending or unfinished:
+            # spread the tasks over the free slots
+            while pending and free_slots:
+                task_id, fold_ctx = pending.pop(0)
+                slot = free_slots.pop(0)
+                ref = self._fit(
+                    model_base_ref=model_base_ref,
+                    X_ref=X,
+                    y_ref=y,
+                    X_pseudo_ref=X_pseudo,
+                    y_pseudo_ref=y_pseudo,
+                    time_limit_fold=time_limit_fold,
+                    task_id=task_id,
+                    fold_ctx=fold_ctx,
+                    gpu_assignments=gpu_assignments,
+                    resources=self.resources,
+                    resources_model=self.resources_model,
+                    head_node_id=head_node_id,
+                    kwargs=self.model_base_kwargs,
+                    slot=slot,
+                )
+                job_fold_map[ref] = fold_ctx
+                job_slot_map[ref] = slot
+                unfinished.append(ref)
 
-        # update ensemble whenever a model return
-        unfinished = job_refs
-        while unfinished:
+            # update ensemble whenever a model return
             finished, unfinished = self.ray.wait(unfinished, num_returns=1)
             finished = finished[0]
             fold_ctx = job_fold_map.get(finished, None)
             self._process_fold_results(finished, unfinished, fold_ctx)
+            free_slots.append(job_slot_map[finished])
 
         self._update_bagged_ensemble_child_resources()
         self._update_bagged_ensemble_times()
@@ -1068,6 +1184,13 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
             self._run_pseudo_sequential(X, y, X_pseudo, y_pseudo, model_base_ref, time_limit_fold, head_node_id)
         else:
             self._run_parallel(X, y, X_pseudo, y_pseudo, model_base_ref, time_limit_fold, head_node_id)
+        self._all_folds_returned()
+
+    def _all_folds_returned(self) -> None:
+        """Every fold of the bag returned. Where the workers exit after their fold, the ones the folds ran
+        on are gone with what they carried. A bag that stops early leaves the value of the bag before it."""
+        if self._workers_exit:
+            ParallelFoldFittingStrategy._carried_by_workers = 0
 
     def terminate_all_unfinished_tasks(self, unfinished_tasks):
         # Cancel everyone else, forcefully, and drain to observe their cancellations
@@ -1102,7 +1225,13 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         head_node_id: str,
         kwargs: dict,
         resources_model: dict = None,
+        slot: int | None = None,
     ):
+        """Hand one fold to Ray.
+
+        `slot` is the one of the `num_parallel_jobs` slots the fold runs in, for the caller that knows which
+        slot is free: it decides the GPUs of the fold. Without it the slots go around by `task_id`.
+        """
         if resources_model is None:
             resources_model = resources
         fold, folds_finished, folds_left, folds_to_fit, is_last_fold, model_name_suffix, random_seed = (
@@ -1132,7 +1261,7 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         if gpus_per_task >= 1:
             gpus_per_task = int(gpus_per_task)
         gpu_assignments[task_id] = self._calculate_gpu_assignment(
-            task_id=task_id, gpus_per_task=gpus_per_task, total_gpus=self.num_gpus
+            task_id=task_id if slot is None else slot, gpus_per_task=gpus_per_task, total_gpus=self.num_gpus
         )
         return self._ray_fit.options(
             **resources,
@@ -1170,10 +1299,8 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         fit_num_gpus,
         fold_ctx,
     ):
-        _, val_index = fold_ctx["fold"]
         self.models.append(fold_model)
-        self.oof_pred_proba[val_index] += pred_proba
-        self.oof_pred_model_repeats[val_index] += 1
+        self._add_fold_oof(pred_proba=pred_proba, fold_ctx=fold_ctx)
         if self.time_start_fit:
             self.time_start_fit = min(time_start_fit, self.time_start_fit)
         else:
@@ -1202,9 +1329,12 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         if self.time_limit is not None:
             time_left = self.time_limit - time_elapsed
             required_time_per_fold = time_left / self.batches
-            time_limit_fold = required_time_per_fold * self.time_limit_fold_ratio
+            time_limit_fold = required_time_per_fold * self._fold_time_limit_ratio
             if time_left <= 0:
                 raise TimeLimitExceeded
+            time_limit_fold = self._floored_fold_time_limit(
+                time_limit_fold, time_left, self.resources_model["num_cpus"]
+            )
         else:
             time_limit_fold = None
         return time_limit_fold
@@ -1245,8 +1375,19 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
         resources = resources_info.get("resources_per_job")
         if "num_gpus" not in resources:
             resources["num_gpus"] = 0
-        num_parallel_jobs = resources_info.get("num_parallel_jobs")
-        batches = resources_info.get("batches")
+        # A count of folds: with a share of a GPU per fold the calculator returns a float (1 GPU and 0.3 of it
+        # per fold: 3.33), and the folds that run at a time are the whole ones.
+        num_parallel_jobs = max(1, int(resources_info.get("num_parallel_jobs") + 1e-9))
+        if num_parallel_jobs > user_specified_num_folds_parallel:
+            # The folds at a time that were asked for, lowered to what memory holds, are the limit. A fold gets
+            # whole CPUs, so more folds can fit the CPUs than that (6 CPUs and 4 folds at a time: 1 CPU per fold,
+            # 6 folds), and CPUs or GPUs given per fold say nothing about memory: of the two limits the lower
+            # one holds, also for a bag whose CPUs per fold the parallel fit of the trainer set.
+            num_parallel_jobs = user_specified_num_folds_parallel
+            if user_resources_per_job is None or "num_cpus" not in user_resources_per_job:
+                # fewer folds at a time leave each of them more CPUs, unless their CPUs were given
+                resources["cpu"] = max(resources["cpu"], self.num_cpus // num_parallel_jobs)
+        batches = math.ceil(num_jobs / num_parallel_jobs)
 
         # renname key to match ray job requirement
         resources["num_cpus"] = resources.pop("cpu")

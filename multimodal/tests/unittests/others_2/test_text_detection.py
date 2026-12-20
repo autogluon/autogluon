@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 import requests
-from mim.commands.download import download
 
 try:
     import mmocr
+    from mim.commands.download import download
     from mmocr.utils.ocr import MMOCR
 except (ImportError, ModuleNotFoundError):
     pytest.skip("MMOCR is not installed. Skip this test.", allow_module_level=True)

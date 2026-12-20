@@ -33,7 +33,7 @@ class KNNModel(AbstractModel):
         valid_raw_types=[R_INT, R_FLOAT],  # TODO: Eventually use category features
         ignored_type_group_special=[S_BOOL],
     )
-    _default_ag_args_ensemble_extra = {"use_child_oof": True}
+    _default_ag_args_ensemble_extra = {"use_child_oof": True, "vary_seed_across_folds": True}
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -240,7 +240,11 @@ class KNNModel(AbstractModel):
                 if self.problem_type == REGRESSION:
                     idx = np.random.choice(num_rows_max, size=samples, replace=False)
                 else:
-                    idx = y_df.groupby("label", group_keys=False).apply(sample_func, frac=samples / num_rows_max).index
+                    idx = (
+                        y_df.groupby("label", group_keys=False)["label"]
+                        .apply(sample_func, frac=samples / num_rows_max)
+                        .index
+                    )
                 X_samp = X[idx, :]
                 y_samp = y.iloc[idx]
             else:

@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import copy
-import gc
 import inspect
 import logging
 import math
 import os
-import pickle
-import sys
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -68,6 +65,7 @@ from ...utils.exceptions import (
 from ...utils.loaders import load_json, load_pkl
 from ...utils.savers import save_json, save_pkl
 from ...utils.time import sample_df_for_time_func, time_func
+from . import _tensor_pickle
 from ._auxiliary_params import AuxiliaryParams, ParamsAuxDict
 from ._class_settings import ClassSettings
 from ._mutation_deprecated_dict import ParamsDict
@@ -265,6 +263,17 @@ class AbstractModel(ModelBase, Tunable):
     (GPU-mandatory models that cannot fit on CPU, e.g. RAPIDS)."""
 
     model_file_name = "model.pkl"
+    model_tensors_file_name = "model_tensors.pt"
+    """The torch tensors of the fitted model, which `save` writes beside `model_file_name` instead of into the pickle."""
+    pin_tensors_on_load: ClassVar[bool] = False
+    """Whether `load` puts the model's CPU tensors into pinned memory when CUDA is available.
+
+    For a model that keeps a large state on the CPU and streams it to the GPU when it predicts, such as an in-context
+    model's offloaded context cache. Each storage is copied from the memory-mapped tensor file straight into pinned
+    memory, without a pageable copy in between, and tensors that shared a storage keep sharing it. A storage that
+    cannot be pinned stays mapped from the file. torch's caching host allocator rounds each pinned block up to a power
+    of two and keeps freed blocks, so the pinned state can take up to twice its size; a model that pins a large state
+    caps that with `pinned_max_cached_size_mb` in `PYTORCH_CUDA_ALLOC_CONF`, set before CUDA starts."""
     model_info_name = "info.pkl"
     model_info_json_name = "info.json"
     learning_curve_file_name = "curves.json"
@@ -1480,6 +1489,9 @@ class AbstractModel(ModelBase, Tunable):
 
         self._register_fit_metadata(**kwargs)
         self.validate_fit_resources(**kwargs)
+        if kwargs.get("time_limit") is not None:
+            # before the memory checks, which can cost a preprocessing pass on the data
+            self._validate_fit_time(**{**kwargs, "time_limit": kwargs["time_limit"] - (time.time() - time_start)})
         approx_mem_size_req, available_mem = self._validate_fit_memory_usage(
             approx_mem_size_req=approx_mem_size_req, **kwargs
         )
@@ -1615,10 +1627,15 @@ class AbstractModel(ModelBase, Tunable):
                     reason=f"ag.problem_types={problem_types}, but the problem type is '{self.problem_type}'",
                 )
         if max_classes is not None:
-            if self.num_classes is not None and self.num_classes > max_classes:
+            num_classes = self.num_classes
+            y = kwargs.get("y")
+            if num_classes is None and y is not None and self.problem_type is not None:
+                # Not initialized yet (e.g. a bag's child template): the classes come from the data.
+                num_classes = self._infer_num_classes(y=y, problem_type=self.problem_type)
+            if num_classes is not None and num_classes > max_classes:
                 raise ConstraintViolationError(
-                    f"ag.max_classes={max_classes} for model '{self.name}', but found {self.num_classes} classes.",
-                    reason=f"ag.max_classes={max_classes}, but the data has {self.num_classes} classes",
+                    f"ag.max_classes={max_classes} for model '{self.name}', but found {num_classes} classes.",
+                    reason=f"ag.max_classes={max_classes}, but the data has {num_classes} classes",
                 )
         if min_rows is not None:
             n_rows = X.shape[0]
@@ -2135,6 +2152,8 @@ class AbstractModel(ModelBase, Tunable):
             This should generally be a directory path ending with a '/' character (or appropriate path separator value depending on OS).
             If None, self.path is used.
             The final model file is typically saved to os.path.join(path, self.model_file_name).
+            The model's torch tensors, if it holds any, are saved to os.path.join(path, self.model_tensors_file_name)
+            with `torch.save`, which writes each tensor once without the in-memory copies a pickle of it makes.
         verbose : bool, default True
             Whether to log the location of the saved file.
 
@@ -2155,7 +2174,12 @@ class AbstractModel(ModelBase, Tunable):
                     self._compiler.save(model=self.model, path=path)
             if self._compiler is not None and not self._compiler.save_in_pkl:
                 self.model = None  # Don't save model in pkl
-        save_pkl.save(path=file_path, object=self, verbose=verbose)
+        _tensor_pickle.save(
+            obj=self,
+            path=file_path,
+            tensors_path=os.path.join(path, self.model_tensors_file_name),
+            verbose=verbose,
+        )
         self.model = _model
         return path
 
@@ -2183,7 +2207,12 @@ class AbstractModel(ModelBase, Tunable):
             Loaded model object.
         """
         file_path = os.path.join(path, cls.model_file_name)
-        model = load_pkl.load(path=file_path, verbose=verbose)
+        model = _tensor_pickle.load(
+            path=file_path,
+            tensors_path=os.path.join(path, cls.model_tensors_file_name),
+            pin=cls.pin_tensors_on_load,
+            verbose=verbose,
+        )
         model._apply_settings_snapshots()
         if reset_paths:
             model.set_contexts(path)
@@ -2929,11 +2958,11 @@ class AbstractModel(ModelBase, Tunable):
 
     def get_memory_size(self, allow_exception: bool = False) -> int | None:
         """
-        Pickled the model object (self) and returns the size in bytes.
+        Pickles the model object (self) and returns the size in bytes.
         Will raise an exception if `self` cannot be pickled.
 
-        Note: This will temporarily double the memory usage of the model, as both the original and the pickled version will exist in memory.
-        This can lead to an out-of-memory error if the model is larger than the remaining available memory.
+        The pickle is streamed into a byte counter rather than held in memory, and torch tensors are counted at
+        the size of their storage without being serialized.
 
         Parameters
         ----------
@@ -2958,7 +2987,6 @@ class AbstractModel(ModelBase, Tunable):
             return self._get_memory_size()
 
     def _get_memory_size(self) -> int:
-        gc.collect()  # Try to avoid OOM error
         return self._get_pickled_size()
 
     def prepare_for_inference(self) -> None:
@@ -2973,8 +3001,8 @@ class AbstractModel(ModelBase, Tunable):
         """
 
     def _get_pickled_size(self) -> int:
-        """Size in bytes of the pickle of `self`."""
-        return sys.getsizeof(pickle.dumps(self, protocol=4))
+        """Size in bytes of the pickle of `self` plus the bytes of its torch tensors, which `save` writes apart."""
+        return _tensor_pickle.pickled_size(self)
 
     # TODO: Refine this
     def _estimate_dtypes_after_preprocessing_cheap(
@@ -3229,6 +3257,108 @@ class AbstractModel(ModelBase, Tunable):
         num_classes: int = 1,
         **kwargs,
     ) -> int:
+        raise NotImplementedError
+
+    def estimate_fit_time(self, X: pd.DataFrame, X_val: pd.DataFrame | None = None, **kwargs) -> float | None:
+        """
+        Estimates the seconds the model takes to fit on `X` and then predict `X_val`.
+
+        The time counterpart of `estimate_gpu_memory_usage`, for models that cannot stop early
+        to honor their time limit, such as in-context models whose fit is one fixed computation.
+        Returns None when the model defines no estimate (the default); fit-time checks are then
+        skipped.
+
+        Parameters
+        ----------
+        X: pd.DataFrame
+            The training data features
+        X_val: pd.DataFrame, optional
+            The validation data features, predicted after the fit (a bagged fold's out-of-fold rows)
+
+        Returns
+        -------
+        float | None: estimated seconds to fit and predict `X_val`, or None if the model defines no estimate
+        """
+        assert self.is_initialized(), "Only estimate fit time after the model is initialized."
+        return self._estimate_fit_time(X=X, X_val=X_val, **kwargs)
+
+    def _estimate_fit_time(self, X: pd.DataFrame, X_val: pd.DataFrame | None = None, **kwargs) -> float | None:
+        """
+        Estimates the seconds to fit on `X` and predict `X_val`.
+
+        Defaults to this model's static estimate when it defines one, else None (no estimate;
+        fit-time checks are skipped). Implementing `_estimate_fit_time_static` is enough to enable
+        the check; override this method only when a fitted instance can estimate better.
+        """
+        if not self.can_estimate_fit_time_static():
+            return None
+        return self.estimate_fit_time_static(
+            X=X,
+            X_val=X_val,
+            problem_type=self.problem_type,
+            num_classes=self.num_classes,
+            hyperparameters=self._get_model_params(),
+            **kwargs,
+        )
+
+    @classmethod
+    def can_estimate_fit_time_static(cls) -> bool:
+        """
+        True if `estimate_fit_time_static` is implemented for this model.
+        If False, calling `estimate_fit_time_static` will raise a NotImplementedError.
+
+        Derived from whether the model implements `_estimate_fit_time_static`.
+        """
+        return cls._overrides("_estimate_fit_time_static")
+
+    @classmethod
+    def estimate_fit_time_static(
+        cls,
+        *,
+        X: pd.DataFrame,
+        X_val: pd.DataFrame | None = None,
+        y: pd.Series = None,
+        hyperparameters: dict = None,
+        problem_type: str = "infer",
+        num_classes: int | None | str = "infer",
+        **kwargs,
+    ) -> float | None:
+        """
+        Estimates the seconds the model takes to fit on `X` and predict `X_val`, without having to
+        initialize the model. The time counterpart of `estimate_gpu_memory_usage_static`.
+
+        `**kwargs` carries the fit arguments, such as `num_gpus`; an estimate may return None for a
+        setting it is not calibrated for.
+        """
+        if problem_type == "infer":
+            problem_type = cls._infer_problem_type(y=y)
+        if isinstance(num_classes, str) and num_classes == "infer":
+            num_classes = cls._infer_num_classes(y=y, problem_type=problem_type)
+        if hyperparameters is None:
+            hyperparameters = {}
+        hyperparameters = cls._get_model_params_static(
+            hyperparameters=hyperparameters, convert_search_spaces_to_default=True
+        )
+        return cls._estimate_fit_time_static(
+            X=X,
+            X_val=X_val,
+            y=y,
+            hyperparameters=hyperparameters,
+            problem_type=problem_type,
+            num_classes=num_classes,
+            **kwargs,
+        )
+
+    @classmethod
+    def _estimate_fit_time_static(
+        cls,
+        *,
+        X: pd.DataFrame,
+        X_val: pd.DataFrame | None = None,
+        hyperparameters: dict = None,
+        num_classes: int = 1,
+        **kwargs,
+    ) -> float | None:
         raise NotImplementedError
 
     def estimate_memory_usage_static_child(
@@ -3535,6 +3665,36 @@ class AbstractModel(ModelBase, Tunable):
 
         return approx_mem_size_req, available_mem
 
+    def _validate_fit_time(self, time_limit: float | None = None, **kwargs) -> float | None:
+        """
+        Asserts that the model is expected to fit within `time_limit`.
+
+        The check runs only when there is a time limit AND the model defines a fit-time estimate
+        (`estimate_fit_time` returns non-None); otherwise it is skipped. Raises TimeLimitExceeded,
+        which the trainer handles as a graceful model skip, when the estimate exceeds
+        `time_limit` times the `params_aux` hyperparameter `max_estimated_time_ratio` (default 1.0;
+        None skips the check), so that a model which cannot stop early is not started.
+
+        Returns
+        -------
+        float | None
+            The estimated seconds to fit (None = not calculated / no estimate).
+        """
+        max_estimated_time_ratio = self.params_aux["max_estimated_time_ratio"]
+        if max_estimated_time_ratio is None or time_limit is None:
+            return None
+        time_estimate = self.estimate_fit_time(**kwargs)
+        if time_estimate is None:
+            return None
+        if time_estimate > time_limit * max_estimated_time_ratio:
+            logger.warning(
+                f"\tWarning: Not enough time to train model. Estimated to require {time_estimate:.1f}s "
+                f"of the {time_limit:.1f}s left... ({max_estimated_time_ratio:.2f}x the time left is the "
+                f'max, set by the model hyperparameter "ag.max_estimated_time_ratio")'
+            )
+            raise TimeLimitExceeded
+        return time_estimate
+
     def reduce_memory_size(
         self, remove_fit: bool = True, remove_info: bool = False, requires_save: bool = True, **kwargs
     ):
@@ -3834,6 +3994,20 @@ class AbstractModel(ModelBase, Tunable):
         Subclasses declare their overrides via the `_default_ag_args_ensemble_extra` class
         attribute (merged base-most class first, so subclasses win); overriding this
         classmethod also remains supported.
+
+        The models AutoGluon registers declare `vary_seed_across_folds` here (all but the dummy
+        model and the weighted ensemble), so the model owns the choice and callers need not pass it:
+
+        - `True` for models trained on the data. Each fold model of a bag is a training run of its
+          own, and a seed per fold lets the bag average over seed noise too. This includes
+          pretrained models that are fine-tuned per fold and not refit (Mitra, TabPFNMix): their bag
+          itself predicts.
+        - `False` for pretrained (foundation) models that predict in context. Their seed decides
+          how the data is presented to them (preprocessing, context and estimator draws), so fold
+          models with seeds of their own would not be the refit that predicts, and the validation
+          predictions would track the test predictions less well.
+
+        A bag whose child model declares nothing keeps one seed across its folds.
         """
         default_ag_args_ensemble = {}
         for klass in reversed(cls.__mro__):

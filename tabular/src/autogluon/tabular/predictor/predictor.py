@@ -80,6 +80,7 @@ from ..configs.pipeline_presets import (
     resolve_group_views,
     resolve_hyperparameters_curve,
     resolve_validation_folds,
+    resolve_validation_folds_time_reserve,
     resolve_validation_mode,
     validate_validation_folds,
 )
@@ -588,7 +589,7 @@ class TabularPredictor:
                     Recommended for applications that require fast inference speed.
 
                 medium_quality={'auto_stack': False}
-                    Medium predictive accuracy with very fast inference and very fast training time. ~20x faster training than `good_quality`.
+                    Medium predictive accuracy with very fast training time. ~20x faster training than `good_quality`.
                     This is the default preset in AutoGluon, but should generally only be used for quick prototyping, as `good_quality` results in significantly better predictive accuracy and faster inference time.
 
                 experimental_quality_v120={'auto_stack': True, 'dynamic_stacking': 'auto', 'hyperparameters': 'experimental', 'fit_strategy': 'parallel', 'num_gpus': 0}
@@ -1060,8 +1061,8 @@ class TabularPredictor:
                 therefore needs the `group_on` column(s); rows of different groups never interact.
 
                 "auto": on when `group_on` is set, models are bagged (`num_bag_folds >= 2`), the
-                problem is binary, multiclass or regression, and every group of `train_data` with a
-                label has a single label value (with at least one group of two or more rows).
+                problem is binary, multiclass, regression or quantile, and every group of `train_data`
+                with a label has a single label value (with at least one group of two or more rows).
                 True: on, raising if `group_on`, bagging or the problem type do not allow it.
                 False or None (default): off, unless `validation_size_curves` sets `group_views`.
 
@@ -1076,17 +1077,19 @@ class TabularPredictor:
                   is that product brought back to the confidence of a single row, so correlated rows
                   do not add up to overconfidence. A row that confidently rules a class out pulls the
                   group's probability of that class down strongly.
-                - "mean" (default for regression): the arithmetic mean. A single confidently wrong row
-                  moves the group's prediction less than under the geometric mean.
-                - "median": the median of each class's probability (renormalized) or of the
-                  regression predictions, robust to a minority of outlying rows.
+                - "mean" (default for regression and quantile regression): the arithmetic mean. A
+                  single confidently wrong row moves the group's prediction less than under the
+                  geometric mean. Quantile predictions are pooled one quantile level at a time.
+                - "median": the median of each class's probability (renormalized), of the regression
+                  predictions or of each quantile level, robust to a minority of outlying rows.
                 - a callable `pooling(pred, groups)`, which takes one model's predictions as a 2-d
-                  float array (a column per class, or one column for regression) and each row's group
-                  as an integer array, and returns an array of `pred`'s shape in which every row holds
-                  its group's pooled prediction. Pooled class probabilities are then floored at 1e-15
-                  and renormalized. The collapsed views' predictions, constant within a group, are
-                  pooled too, so it should map a group of identical rows to that row. It is saved with
-                  the predictor, so it must be picklable (e.g. a function defined at module level).
+                  float array (a column per class or per quantile level, or one column for regression)
+                  and each row's group as an integer array, and returns an array of `pred`'s shape in
+                  which every row holds its group's pooled prediction. Pooled class probabilities are
+                  then floored at 1e-15 and renormalized. The collapsed views' predictions, constant
+                  within a group, are pooled too, so it should map a group of identical rows to that
+                  row. It is saved with the predictor, so it must be picklable (e.g. a function defined
+                  at module level).
                 - a list of these, e.g. `["geometric_mean", "median"]`: every model gets one pooled
                   view per strategy, each a separate input of the weighted ensemble named
                   `<model>@<strategy>` (a callable's `__name__`), so the ensemble weighs the
@@ -1131,6 +1134,19 @@ class TabularPredictor:
                 also be set by a size curve, e.g.
                 `validation_size_curves={"validation_folds": [[100_000, None], 1]}` fits every fold up
                 to 100,000 rows and one fold above.
+            validation_folds_time_reserve : float | str | None, default = "auto"
+                [EXPERIMENTAL] With `validation_folds` and a `time_limit`, how time is kept for completing
+                the bags the best model uses. "auto": before each model of the first folds, the time
+                completing the bags that greedy ensemble selection over the models fit so far uses would
+                take (1.2 times their remaining folds at the mean fit time of the folds they have) is kept
+                back from it, so a model is fit only in the time those completions leave; bags that are
+                refit on all rows need none. A number in `[0, 1)` keeps that share of the time limit
+                instead; None keeps nothing back. Either way a bag is completed only if its remaining folds,
+                at that mean fit time, fit in the time left; they then each get at least 1.5 times that mean,
+                so they train as long as its first folds did, and a bag that does not fit keeps its first
+                folds. The bags are taken by their weight in the best model per projected second. A
+                `refit_folds` bag's refit on all rows gets the time its first folds leave, and predicts from
+                those folds if it does not fit in it.
             validation_size_curves : dict | ValidationSizeCurves, default = None
                 [EXPERIMENTAL] Overrides for how the automatically selected validation method scales
                 with data size, as a `ValidationSizeCurves` or an equivalent dict. The curve format
@@ -1850,6 +1866,9 @@ class TabularPredictor:
             fit_weighted_ensemble=fit_weighted_ensemble,
             from_curve=validation_folds_from_curve,
         )
+        validation_folds_time_reserve = resolve_validation_folds_time_reserve(
+            kwargs["validation_folds_time_reserve"], validation_folds=validation_folds
+        )
 
         if validation_structure is not None and validation_structure.splitter is not None:
             # A splitter can leave rows unvalidated exactly as forward-chaining does -- a
@@ -2007,6 +2026,7 @@ class TabularPredictor:
             ensemble_weights_missing=ensemble_weights_missing,
             ensemble_hyperparameters=ensemble_hyperparameters,
             validation_folds=validation_folds,
+            validation_folds_time_reserve=validation_folds_time_reserve,
             **self._resolve_group_views(
                 group_views=kwargs["group_views"],
                 train_data=train_data,
@@ -6306,6 +6326,7 @@ class TabularPredictor:
             adapt_num_bag_folds_to_n_classes=False,
             group_views=None,
             validation_folds=None,
+            validation_folds_time_reserve="auto",
         )
         kwargs, ds_valid_keys = self._sanitize_dynamic_stacking_kwargs(kwargs)
         kwargs = self._validate_fit_extra_kwargs(
