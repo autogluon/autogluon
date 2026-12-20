@@ -55,6 +55,7 @@ from ...utils import (
     infer_problem_type,
     normalize_pred_probas,
 )
+from ...utils.data_reduction import subsample_positions, top_features_by_f_score
 from ...utils.exceptions import (
     ConstraintViolationError,
     NotEnoughCudaMemoryError,
@@ -255,6 +256,11 @@ class AbstractModel(ModelBase, Tunable):
     default_num_gpus: int = 0
     """num_gpus in `_get_default_resources`: use up to this many CUDA GPUs by default when
     available (0 = train on CPU by default)."""
+    uses_groups: bool = False
+    """Whether the model's `_fit` takes `groups`: the group of each train row (a `pd.Series`). A bag fitted with
+    `groups` passes the groups of its train rows to the `fit` of each fold, which samples whole groups with
+    `ag.subsample_rows` and hands them on to `_fit` only for such a model, so one that samples rows inside its
+    fit can keep groups whole too (`_subsample_rows`)."""
     minimum_num_gpus: float = 0
     """num_gpus in `get_minimum_resources` when a GPU is available: the smallest GPU share the
     model can fit with (fractional = the model can share a GPU with other jobs; 0 = fits on CPU)."""
@@ -774,8 +780,6 @@ class AbstractModel(ModelBase, Tunable):
         y = getattr(self, "_fit_y_for_feature_cap", None)
         if getattr(self, "_kept_features", None) is None and n_keep is not None and y is not None:
             if X.shape[1] > n_keep and len(X) == len(y):
-                from ...utils.data_reduction import top_features_by_f_score
-
                 classification = self.problem_type in (BINARY, MULTICLASS)
                 self._kept_features = top_features_by_f_score(X, y, n_keep, classification=classification)
                 self._feature_metadata = self._feature_metadata.keep_features(self._kept_features)
@@ -799,12 +803,6 @@ class AbstractModel(ModelBase, Tunable):
         if n_keep is None:
             n_keep = (hyperparameters.get("ag_args_fit", None) or {}).get("keep_top_features", None)
         return X if n_keep is None or X.shape[1] <= n_keep else X.iloc[:, :n_keep]
-
-    #: Whether the model's `_fit` takes `groups`: the group of each train row (a `pd.Series`). A bag fitted with
-    #: `groups` passes the groups of its train rows to the `fit` of each fold, which samples whole groups with
-    #: `ag.subsample_rows` and hands them on to `_fit` only for such a model, so one that samples rows inside its
-    #: fit can keep groups whole too (`_subsample_rows`).
-    uses_groups: bool = False
 
     def _subsample_fit_rows(self, kwargs: dict, groups=None) -> tuple[dict, pd.Series | None]:
         """The fit arguments on the train rows `ag.subsample_rows` and `ag.subsample_cells` keep, and their groups.
@@ -835,8 +833,6 @@ class AbstractModel(ModelBase, Tunable):
         return kwargs, None if groups is None else pd.Series(groups).iloc[rows]
 
     def _subsample_positions(self, n_rows: int, n_keep: int, *, y, groups=None, random_state: int = 0):
-        from ...utils.data_reduction import subsample_positions
-
         classification = self.problem_type in (BINARY, MULTICLASS)
         return subsample_positions(
             n_rows, n_keep, y=y, groups=groups, classification=classification, random_state=random_state
@@ -1742,8 +1738,6 @@ class AbstractModel(ModelBase, Tunable):
                 )
         if max_rows is not None:
             n_rows = X.shape[0]
-            if params_aux_dict.get("subsample_rows", None) is not None:
-                n_rows = min(n_rows, params_aux_dict["subsample_rows"])
             if n_rows > max_rows:
                 raise ConstraintViolationError(
                     f"ag.max_rows={max_rows} for model '{self.name}', but found {n_rows} rows.",
@@ -1791,10 +1785,6 @@ class AbstractModel(ModelBase, Tunable):
                     else:
                         n_features = len(new_feature_metadata.get_features())
 
-            n_keep = params_aux_dict.get("keep_top_features", None)
-            if n_keep is not None:
-                n_features = min(n_features, n_keep)
-
             if min_features is not None and n_features < min_features:
                 raise ConstraintViolationError(
                     f"ag.min_features={min_features} for model '{self.name}', but found {n_features} features.",
@@ -1806,12 +1796,7 @@ class AbstractModel(ModelBase, Tunable):
                     reason=f"ag.max_features={max_features}, but the data has {n_features} features",
                 )
             if min_cells is not None or max_cells is not None:
-                n_rows = X.shape[0]
-                if params_aux_dict.get("subsample_rows", None) is not None:
-                    n_rows = min(n_rows, params_aux_dict["subsample_rows"])
-                n_cells = n_rows * n_features
-                if params_aux_dict.get("subsample_cells", None) is not None:
-                    n_cells = min(n_cells, params_aux_dict["subsample_cells"])
+                n_cells = X.shape[0] * n_features
                 shape = f"{X.shape[0]} rows x {n_features} features"
                 if min_cells is not None and n_cells < min_cells:
                     raise ConstraintViolationError(
@@ -4277,16 +4262,21 @@ class AbstractModel(ModelBase, Tunable):
         ignore_constraints: bool
             If True, ignores the values of `min_rows`, `max_rows`, `min_features`, `max_features`,
             `min_cells`, `max_cells`, `max_classes` and `problem_types`.
+            The row, feature and cell constraints count the data the fit receives, before `keep_top_features`,
+            `subsample_rows` and `subsample_cells` reduce it: the constraints decide whether the model is fit,
+            the reductions what it is fit on.
         keep_top_features: int
             If specified, a fit on more features keeps that many of the highest univariate F-score
             (see `_keep_top_features`); unlike `max_features`, the model is fit instead of skipped.
+            Together they give two thresholds, e.g. keep 500 features above 500 and skip above 10,000.
         subsample_rows: int
             If specified, a fit on more train rows fits on a sample of that many (whole groups when the fit gets
             `groups`, else each class's share; see `_subsample_fit_rows`); unlike `max_rows`, the model is fit
-            instead of skipped.
+            instead of skipped. Together they give two thresholds, e.g. `subsample_rows=100_000` with
+            `max_rows=10_000_000` fits on a sample above 100,000 rows and skips the model above 10,000,000.
         subsample_cells: int
             If specified, a fit on more train cells (rows x kept features) fits on a sample of the rows within
-            them; unlike `max_cells`, the model is fit instead of skipped.
+            them; unlike `max_cells`, the model is fit instead of skipped. Together they give two thresholds.
         max_batch_size: int
             If specified, predictions on more than `max_batch_size` rows are computed in chunks of at most
             `max_batch_size` rows each (see `_predict_proba_batch`), bounding prediction-time memory usage.

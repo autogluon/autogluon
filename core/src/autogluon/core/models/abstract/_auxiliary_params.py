@@ -123,16 +123,22 @@ class AuxiliaryParams:
     """If specified, a fit on more than `keep_top_features` features keeps the `keep_top_features` features
     of the highest univariate F-score against the labels of its train rows, and predictions read the same
     features. Unlike `max_features`, which skips the model, it reduces the data so the model can fit. The
-    feature and cell constraints count the kept features."""
+    feature and cell constraints count the features before the reduction, so the two give two thresholds: keep 500
+    features above 500 (`keep_top_features=500`) and skip the model above 10,000 (`max_features=10_000`). A model
+    whose defaults set `max_features` needs it raised to fit wider tables on the kept features."""
     subsample_rows: int | None = field(default=None, metadata=_WRAPPER_ONLY)
     """If specified, a fit on more than `subsample_rows` train rows fits on a sample of that many: whole groups when
     the fit gets `groups` (a bag fitted with `groups` passes them), else each class's share of the rows, seeded by
     the model's random seed. Validation rows are not sampled. Unlike `max_rows`, which skips the model, it reduces
-    the data so the model can fit. The row and cell constraints count the sample."""
+    the data so the model can fit. The row and cell constraints count the rows before the sample, so the two give
+    two thresholds: fit on a sample above 100,000 rows (`subsample_rows=100_000`) and skip the model above
+    10,000,000 (`max_rows=10_000_000`). A model whose defaults set `max_rows` needs it raised to fit larger tables
+    on a sample."""
     subsample_cells: int | None = field(default=None, metadata=_WRAPPER_ONLY)
     """If specified, a fit on more than `subsample_cells` train cells (rows x features, after
     `keep_top_features`) fits on a sample of the rows within them, drawn as for `subsample_rows`. Unlike
-    `max_cells`, which skips the model, it reduces the data so the model can fit."""
+    `max_cells`, which skips the model, it reduces the data so the model can fit. The cell constraints count the
+    cells before the reduction, so `max_cells` above `subsample_cells` skips the tables too large to sample from."""
     max_classes: int | None = field(default=None, metadata=_WRAPPER_ONLY)
     """If specified, raises an AssertionError at fit time if self.num_classes > max_classes."""
     problem_types: list[str] | None = field(default=None, metadata=_WRAPPER_ONLY)

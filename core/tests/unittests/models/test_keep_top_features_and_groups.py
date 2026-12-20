@@ -1,7 +1,8 @@
 """`ag.keep_top_features` fits a wider table on its features of the highest F-score, and `ag.subsample_rows` and
 `ag.subsample_cells` fit a longer one on a row sample (whole groups when the fit gets them), instead of skipping the
-model like `ag.max_features`, `ag.max_rows` and `ag.max_cells`. A bag fitted with `groups` gives each fold the groups
-of its train rows, which reach `_fit` of a model that reads them (`uses_groups`)."""
+model like `ag.max_features`, `ag.max_rows` and `ag.max_cells`, which count the data before the reduction, so the two
+give two thresholds. A bag fitted with `groups` gives each fold the groups of its train rows, which reach `_fit` of a
+model that reads them (`uses_groups`)."""
 
 import numpy as np
 import pandas as pd
@@ -60,11 +61,14 @@ def test_a_table_within_the_cap_keeps_every_feature(tmp_path):
         assert model.fit_columns == list(X.columns)
 
 
-def test_the_feature_constraints_and_the_memory_estimate_count_the_kept_features(tmp_path):
+def test_the_feature_constraints_count_the_features_before_the_cap_and_the_memory_estimate_the_kept_ones(tmp_path):
     X, y = _data(n_cols=40)
     with pytest.raises(ConstraintViolationError):
-        _model(tmp_path, **{"ag.max_features": 10}).validate_fit_args(X=X, y=y)
-    _model(tmp_path, **{"ag.max_features": 10, "ag.keep_top_features": 10}).validate_fit_args(X=X, y=y)
+        _model(tmp_path, **{"ag.max_features": 10, "ag.keep_top_features": 10}).validate_fit_args(X=X, y=y)
+    # two thresholds: keep 10 features above 10, skip the model above 100
+    _model(tmp_path, **{"ag.max_features": 100, "ag.keep_top_features": 10}).validate_fit_args(X=X, y=y)
+    with pytest.raises(ConstraintViolationError):
+        _model(tmp_path, **{"ag.max_features": 30, "ag.keep_top_features": 10}).validate_fit_args(X=X, y=y)
 
     capped, plain = _model(tmp_path, **{"ag.keep_top_features": 4}), _model(tmp_path)
     for model in (capped, plain):
@@ -138,11 +142,12 @@ def test_a_row_sample_keeps_whole_groups_or_each_class_share():
     assert np.array_equal(subsample_positions(10, 20), np.arange(10))
 
 
-def test_a_row_sample_fits_on_that_many_rows_where_max_rows_skips(tmp_path):
+def test_a_row_sample_fits_on_that_many_rows_and_max_rows_still_skips_above_its_threshold(tmp_path):
     X, y = _data(n_rows=200)
     with pytest.raises(ConstraintViolationError):
-        _model(tmp_path, **{"ag.max_rows": 50}).validate_fit_args(X=X, y=y)
-    model = _model(tmp_path, **{"ag.max_rows": 50, "ag.subsample_rows": 50})
+        _model(tmp_path, **{"ag.max_rows": 50, "ag.subsample_rows": 50}).validate_fit_args(X=X, y=y)
+    # two thresholds: sample 50 rows above 50, skip the model above 1,000
+    model = _model(tmp_path, **{"ag.max_rows": 1000, "ag.subsample_rows": 50})
     model.fit(X=X, y=y, random_seed=3)
     again = _model(tmp_path / "again", **{"ag.subsample_rows": 50})
     again.fit(X=X, y=y, random_seed=3)
@@ -156,8 +161,8 @@ def test_a_cell_sample_counts_the_kept_features(tmp_path):
     model.fit(X=X, y=y)
     assert len(model.fit_index) == 100 and len(model.fit_columns) == 4
     with pytest.raises(ConstraintViolationError):
-        _model(tmp_path, **{"ag.max_cells": 1000}).validate_fit_args(X=X, y=y)
-    _model(tmp_path, **{"ag.max_cells": 1000, "ag.subsample_cells": 1000}).validate_fit_args(X=X, y=y)
+        _model(tmp_path, **{"ag.max_cells": 1000, "ag.subsample_cells": 1000}).validate_fit_args(X=X, y=y)
+    _model(tmp_path, **{"ag.max_cells": 10_000, "ag.subsample_cells": 1000}).validate_fit_args(X=X, y=y)
 
 
 def test_a_bagged_row_sample_keeps_whole_groups(tmp_path):
