@@ -2,12 +2,15 @@
 `ag.subsample_cells` fit a longer one on a row sample (whole groups when the fit gets them), instead of skipping the
 model like `ag.max_features`, `ag.max_rows` and `ag.max_cells`, which count the data before the reduction, so the two
 give two thresholds. A bag fitted with `groups` gives each fold the groups of its train rows, which reach `_fit` of a
-model that reads them (`uses_groups`)."""
+model that reads them (`uses_groups`). A feature that names a row's group (`S_GROUP_KEY`) reaches the fit and the
+prediction of a model that reads it (`uses_group_key`), and `ag.keep_top_features` keeps it without ranking it."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from autogluon.common.features.feature_metadata import FeatureMetadata
+from autogluon.common.features.types import S_GROUP_KEY
 from autogluon.core.models import AbstractModel, BaggedEnsembleModel
 from autogluon.core.models.abstract.abstract_model import ConstraintViolationError
 from autogluon.core.utils.data_reduction import subsample_positions
@@ -31,6 +34,10 @@ class _ReadsGroups(_Records):
     uses_groups = True
 
 
+class _ReadsGroupKey(_Records):
+    uses_group_key = True
+
+
 def _data(n_rows: int = 200, n_cols: int = 12):
     rng = np.random.default_rng(0)
     X = pd.DataFrame(rng.normal(size=(n_rows, n_cols)), columns=[f"c{j}" for j in range(n_cols)])
@@ -51,6 +58,51 @@ def test_a_capped_fit_keeps_the_features_of_the_highest_f_score_for_fit_and_pred
     assert model._feature_metadata.get_features() == ["c3", "c7", "c10"]  # what `_preprocess` reads
     assert model.features == list(X.columns)  # the model still takes every input column
     assert model._fit_y_for_feature_cap is None  # the labels are not kept with the model
+
+
+def _keyed(X: pd.DataFrame) -> tuple[pd.DataFrame, FeatureMetadata]:
+    """`X` with a group key as its first column (the feature of the highest F-score), and the metadata naming it."""
+    keyed = X.copy()
+    keyed.insert(0, "key", (X["c3"] * 1_000).round().astype(np.int64))
+    return keyed, FeatureMetadata.from_df(keyed).add_special_types({"key": [S_GROUP_KEY]})
+
+
+def test_a_capped_fit_keeps_the_group_key_of_a_model_that_reads_it_and_ranks_the_other_features(tmp_path):
+    X, y = _data()
+    keyed, feature_metadata = _keyed(X)
+    reads = _model(tmp_path, cls=_ReadsGroupKey, **{"ag.keep_top_features": 3})
+    reads.fit(X=keyed, y=y, feature_metadata=feature_metadata)
+    reads.predict(keyed[keyed.columns[::-1]])
+    # the key is no fourth feature of the cap, and its F-score (the highest of the frame) takes no place of the three
+    assert reads.fit_columns == ["key", "c3", "c7", "c10"] == reads.predict_columns
+    assert reads._feature_metadata.get_features(required_special_types=[S_GROUP_KEY]) == ["key"]
+
+    within = _model(tmp_path, cls=_ReadsGroupKey, **{"ag.keep_top_features": 12})
+    within.fit(X=keyed, y=y, feature_metadata=feature_metadata)
+    assert within.fit_columns == list(keyed.columns)  # 12 features and the key: nothing to drop
+
+    other = _model(tmp_path, **{"ag.keep_top_features": 3})
+    other.fit(X=keyed, y=y, feature_metadata=feature_metadata)
+    other.predict(keyed)
+    assert other.fit_columns == ["c3", "c7", "c10"] == other.predict_columns  # a model that does not read the key
+
+
+def test_a_bag_hands_the_group_key_to_every_fold_of_a_model_that_reads_it(tmp_path):
+    X, y = _data()
+    keyed, feature_metadata = _keyed(X)
+    for cls, reads in ((_ReadsGroupKey, True), (_Records, False)):
+        bag = BaggedEnsembleModel(
+            model_base=cls(path=str(tmp_path / cls.__name__), name="m", problem_type="regression", hyperparameters={}),
+            path=str(tmp_path / cls.__name__),
+            name="bag",
+            hyperparameters={"fold_fitting_strategy": "sequential_local"},
+        )
+        bag.fit(X=keyed, y=y, k_fold=4, feature_metadata=feature_metadata)
+        bag.predict(keyed)
+        for child in bag.models:
+            child = bag.load_child(child)
+            assert ("key" in child.fit_columns) is reads
+            assert ("key" in child.predict_columns) is reads
 
 
 def test_a_table_within_the_cap_keeps_every_feature(tmp_path):
