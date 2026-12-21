@@ -49,6 +49,11 @@ TABULAR_FASTAI_MODEL = "NNFastAiTabularModel"
 
 
 class AbstractFoldFittingStrategy:
+    def _add_fold_groups(self, kwargs_fold: dict, train_index) -> None:
+        """Give the fit of a fold the groups of its train rows (`ag.subsample_rows` and `uses_groups` read them)."""
+        if getattr(self, "groups", None) is not None:
+            kwargs_fold["groups"] = pd.Series(self.groups).iloc[train_index]
+
     @abstractmethod
     def schedule_fold_model_fit(self, fold_ctx):
         """
@@ -106,6 +111,9 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
             Whether to save the folds to disk.
         oof_per_fold: dict, default=None
             With the bag's `oof_per_fold`, where each fold's (validation row positions, predictions) go, by fold name.
+        groups: Series, default=None
+            The group of each training row. The fit of a fold gets the groups of its train rows, so that
+            `ag.subsample_rows` keeps groups whole and a model that reads them (`uses_groups`) gets them in `_fit`.
         time_limit_fold_ratio: float, default=0.8
             The ratio of max time limit for each fold.
             If the estimated time required exceeds this ratio, will raise TimeLimitExceed error
@@ -163,9 +171,11 @@ class FoldFittingStrategy(AbstractFoldFittingStrategy):
         time_limit_fold_min: float | None = None,
         time_limit_fold_min_num_cpus: int | None = None,
         oof_per_fold: dict[str, tuple[ndarray, ndarray]] | None = None,
+        groups: Series | None = None,
         **kwargs,
     ):
         self.model_base = model_base
+        self.groups = groups
         self.model_base_kwargs = model_base_kwargs
         self.X = X
         self.y = y
@@ -462,6 +472,7 @@ class SequentialLocalFoldFittingStrategy(FoldFittingStrategy):
 
         if random_seed is not None:
             kwargs_fold["random_seed"] = random_seed
+        self._add_fold_groups(kwargs_fold, train_index)
 
         if is_pseudo:
             logger.log(
@@ -1256,6 +1267,7 @@ class ParallelFoldFittingStrategy(FoldFittingStrategy):
                 kwargs_fold["sample_weight_val"] = self.sample_weight[val_index]
         if random_seed is not None:
             kwargs_fold["random_seed"] = random_seed
+        self._add_fold_groups(kwargs_fold, train_index)
         pg = self.ray.util.get_current_placement_group()
         gpus_per_task = resources["num_gpus"]
         if gpus_per_task >= 1:

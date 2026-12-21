@@ -66,6 +66,7 @@ class BaggedEnsembleModel(AbstractModel):
     _oof_filename = "oof.pkl"
     _oof_per_fold_dirname = "oof_per_fold"
     seed_name = "model_random_seed"
+    uses_groups = True  # `_fit` splits the folds by `groups`
 
     _default_auxiliary_params_extra = dict(
         drop_unique=False,  # TODO: Get the value from child instead
@@ -1271,6 +1272,7 @@ class BaggedEnsembleModel(AbstractModel):
             save_folds=save_folds,
             num_cpus=num_cpus,
             num_gpus=num_gpus,
+            groups=groups,
         )
         if fold_time_floor is not None and self.n_children and self.fit_time:
             fold_fitting_strategy_args["time_limit_fold_min"] = fold_time_floor * self.fit_time / self.n_children
