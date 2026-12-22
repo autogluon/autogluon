@@ -5728,6 +5728,9 @@ class TabularPredictor:
             An optional extra dataset of unlabeled rows that can be used for augmenting the dataset used to fit student models during distillation (ignored if None).
         time_limit : int, default = None
             Approximately how long (in seconds) the distillation process should run for.
+            Data augmentation and teacher predictions count toward this limit. If the budget runs out
+            before student training starts, this method returns an empty list. An operation already in
+            progress (for example, a teacher prediction) may finish after the limit.
             If None, no time-constraint will be enforced allowing the distilled models to fully train.
         hyperparameters : dict or str, default = None
             Specifies which models to use as students and what hyperparameter-values to use for them.
