@@ -510,8 +510,7 @@ class TimeSeriesPredictor:
 
             Available presets with the `Chronos-3, Chronos-2 and Chronos-Bolt <https://github.com/amazon-science/chronos-forecasting>`_ models:
 
-            - ``"chronos3"``: `Chronos-3 <https://huggingface.co/amazon/chronos-3-base>`_ base model for zero-shot forecasting.
-            - ``"chronos3_{model_size}"``: where model size is one of ``tiny,mini,small,base,large``. Uses the Chronos-3 pretrained model of the given size for zero-shot forecasting.
+            - ``"chronos3_{model_size}"``: where model size is one of ``tiny,mini,small,base,large``. Uses the `Chronos-3 <https://huggingface.co/amazon/chronos-3-base>`_ pretrained model of the given size for zero-shot forecasting.
             - ``"chronos2"``: `Chronos-2 <https://huggingface.co/amazon/chronos-2>`_ base model for zero-shot forecasting.
             - ``"chronos2_small"``: Smaller Chronos-2 model for faster zero-shot forecasting with lower memory footprint.
             - ``"chronos2_ensemble"``: Ensemble combining zero-shot Chronos-2 base model with fine-tuned Chronos-2 small model for improved accuracy.

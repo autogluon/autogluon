@@ -26,10 +26,6 @@ def get_predictor_presets() -> dict[str, Any]:
             "refit_every_n_windows": "auto",
         },
         # Chronos-3 models
-        chronos3={
-            "hyperparameters": {"Chronos3": {"model_path": "amazon/chronos-3-base"}},
-            "skip_model_selection": True,
-        },
         **{
             f"chronos3_{size}": {
                 "hyperparameters": {"Chronos3": {"model_path": f"amazon/chronos-3-{size}"}},
