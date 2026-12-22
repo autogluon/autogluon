@@ -66,17 +66,6 @@ class Chronos3Model(AbstractTimeSeriesModel):
 
     ag_model_aliases = ["Chronos-3"]
     ag_priority = 75
-    # hyperparameters that are passed to `Chronos3Pipeline.predict_df` as-is
-    _predict_df_hyperparameters = [
-        "batch_size",
-        "context_length",
-        "cross_learning",
-        "symmetric_averaging",
-        "trend_differencing",
-        "context_upsampling",
-        "clip_nonnegative",
-        "snap_integers",
-    ]
 
     _supports_known_covariates = True
     _supports_past_covariates = True
@@ -180,7 +169,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
         context_df = data.reset_index().to_data_frame()
         future_df = known_covariates.reset_index().to_data_frame() if known_covariates is not None else None
         context_df, future_df = self._remove_disabled_covariates(context_df, future_df)
-        hyperparameters = self.get_hyperparameters()
+        hp = self.get_hyperparameters()
 
         forecast_df = self._model_pipeline.predict_df(
             df=context_df,
@@ -188,10 +177,17 @@ class Chronos3Model(AbstractTimeSeriesModel):
             target=self.target,
             prediction_length=self.prediction_length,
             quantile_levels=self.quantile_levels,
+            batch_size=hp["batch_size"],
+            context_length=hp["context_length"],
+            cross_learning=hp["cross_learning"],
+            symmetric_averaging=hp["symmetric_averaging"],
+            trend_differencing=hp["trend_differencing"],
+            context_upsampling=hp["context_upsampling"],
+            clip_nonnegative=hp["clip_nonnegative"],
+            snap_integers=hp["snap_integers"],
             validate_inputs=False,
             freq=self.freq,
             after_batch=timeout_callback(kwargs.get("time_limit")),
-            **{name: hyperparameters[name] for name in self._predict_df_hyperparameters},
         )
 
         forecast_df = forecast_df.rename(columns={"predictions": "mean"}).drop(columns="target_name")
