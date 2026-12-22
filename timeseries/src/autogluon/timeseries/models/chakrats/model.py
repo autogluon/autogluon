@@ -46,8 +46,8 @@ class ChakraTSModel(AbstractTimeSeriesModel):
     The ``yhatmodels`` code is Apache-2.0. The ChakraTS-OS-10M weights are released under a **non-commercial**
     license (research, evaluation and benchmarks), which applies to their use through AutoGluon as well; a notice is
     logged when the weights are loaded. AutoGluon does not accept the license on the user's behalf: by default,
-    ``yhatmodels`` asks for its own one-time acceptance before the first download. Set ``accept_license=True`` if you
-    have read the license and accept it.
+    ``yhatmodels`` names the license and where to read it when it first downloads the weights. Set
+    ``accept_license=True`` if you have read the license and accept it; ``yhatmodels`` then skips that notice.
 
     References
     ----------
@@ -64,10 +64,11 @@ class ChakraTSModel(AbstractTimeSeriesModel):
         checkpoint.
     revision : str or None, default = None
         Hugging Face revision (branch, tag or commit) of ``model_path``. If None, the latest revision is used.
-    preset : {"pro", "fast"} or None, default = None
+    preset : {"pro", "pro_lite", "fast"} or None, default = None
         Inference preset. ``"pro"`` reads each series at every patch size the model was trained on and averages the
-        forecasts; ``"fast"`` reads it at the base patch size only, which is several times faster on CPU. If None,
-        the checkpoint's default is used (``"pro"`` for ChakraTS-OS-10M).
+        forecasts; ``"pro_lite"`` does the same with the finer patch sizes reading only the latest 1,024 tokens of
+        history, faster on long series; ``"fast"`` reads it at the base patch size only, which is several times
+        faster on CPU. If None, the checkpoint's default is used (``"pro"`` for ChakraTS-OS-10M).
     batch_size : int, default = 256
         Number of time series passed to the model at once. The model splits them into forward passes by its own
         memory budget and retries a pass in halves if the accelerator runs out of memory; the time limit is checked
@@ -90,8 +91,8 @@ class ChakraTSModel(AbstractTimeSeriesModel):
         ``batch_size``. If False, each series is forecast on its own. This matches ``cross_learning`` in Chronos-2.
     accept_license : bool, default = False
         Set to True if you have read the license of the weights and accept it (for ChakraTS-OS-10M, the non-commercial
-        license on its Hugging Face page). If False, ``yhatmodels``' own one-time license acceptance runs before the
-        first download.
+        license on its Hugging Face page). If False, ``yhatmodels`` names the license when it first downloads the
+        weights.
     """
 
     ag_priority = 50

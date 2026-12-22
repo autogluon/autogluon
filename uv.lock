@@ -20,7 +20,7 @@ resolution-markers = [
 exclude-newer = "2026-11-10T00:00:00Z"
 
 [options.exclude-newer-package]
-yhatmodels = "2026-12-04T00:00:00Z"
+yhatmodels = "2026-12-23T00:00:00Z"
 
 [manifest]
 members = [
@@ -937,8 +937,8 @@ requires-dist = [
     { name = "tqdm", specifier = ">=4.38,<5" },
     { name = "transformers", extras = ["sentencepiece"], specifier = ">=5.3,<5.15" },
     { name = "utilsforecast", specifier = ">=0.2.3,<0.2.12" },
-    { name = "yhatmodels", marker = "extra == 'chakrats'", specifier = ">=0.1.3,<0.2" },
-    { name = "yhatmodels", marker = "extra == 'tests'", specifier = ">=0.1.3,<0.2" },
+    { name = "yhatmodels", marker = "extra == 'chakrats'", specifier = ">=0.1.4,<0.3" },
+    { name = "yhatmodels", marker = "extra == 'tests'", specifier = ">=0.1.4,<0.3" },
 ]
 provides-extras = ["tests", "ray", "t0", "chakrats", "all"]
 
@@ -7665,7 +7665,7 @@ wheels = [
 
 [[package]]
 name = "yhatmodels"
-version = "0.1.3"
+version = "0.1.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "brotli" },
@@ -7676,7 +7676,7 @@ dependencies = [
     { name = "torch", version = "2.10.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'darwin'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/61/bf/7f26dfdd5e4e0ab7ecd02838555763a0e83979ab6d6ebe78be50d0de1e8a/yhatmodels-0.1.3.tar.gz", hash = "sha256:45522ed3b0936e70a02cbfb2f75ae2339125e83c9b045cedf25a9e6e234f0f60", size = 1730992, upload-time = "2026-12-02T07:27:32.782Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1a/76/bf2ce988aee1e8fe924e5d2c5a724aacb3dea175d2a07547197f38e77775/yhatmodels-0.1.4.tar.gz", hash = "sha256:5fe0c1948528814c6015d3224e71c0f50c8e1655340d19aa7579af3f338b9749", size = 1730277, upload-time = "2026-12-22T23:20:56.497Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/73/fe/d83f2349cdea4f23b47b388b6ebb68b5431be3fb985d1100563adc165687/yhatmodels-0.1.3-py3-none-any.whl", hash = "sha256:3c8fe25147a5a194be605e80b12afff0774ecc9351d6165cbfc3e10ad3823579", size = 68990, upload-time = "2026-12-02T07:27:31.408Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/a4/c4199a8f60bd16779f9058b22eb10d30313da1c268f4f3a62f86021e729b/yhatmodels-0.1.4-py3-none-any.whl", hash = "sha256:08ed7d05884c5dd62f00a1bb91a262804cceaa786488f68313ac2e18f45c5c2b", size = 66477, upload-time = "2026-12-22T23:20:55.112Z" },
 ]

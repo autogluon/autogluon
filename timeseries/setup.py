@@ -66,8 +66,8 @@ extras_require = {
         "tfc-t0[torch]>=0.6.0,<0.7",
     ],
     "chakrats": [
-        # ChakraTS-OS-10M. Capped below the next minor release, which may change the API while yhatmodels is pre-1.0.
-        "yhatmodels>=0.1.3,<0.2",
+        # ChakraTS-OS-10M. Capped below 0.3: yhatmodels keeps its forecasting API unchanged through 0.2.x.
+        "yhatmodels>=0.1.4,<0.3",
     ],
 }
 
