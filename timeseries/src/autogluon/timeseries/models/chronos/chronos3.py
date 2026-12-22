@@ -27,7 +27,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
 
     Other Parameters
     ----------------
-    model_path : str, default = "amazon/chronos-3-base"
+    model_path : str, default = "amazon/chronos-3-small"
         Model path used for the model, i.e., a Hugging Face transformers ``name_or_path``. Can be a
         compatible model name on Hugging Face Hub or a local path to a model directory.
     batch_size : int, default = 128
@@ -124,7 +124,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
 
     def _get_default_hyperparameters(self) -> dict:
         return {
-            "model_path": "amazon/chronos-3-base",
+            "model_path": "amazon/chronos-3-small",
             "batch_size": 128,
             "device": None,
             "cross_learning": True,
