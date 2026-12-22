@@ -238,18 +238,7 @@ class Chronos2Model(AbstractTimeSeriesModel):
             self.load_model_pipeline()
         assert self._model_pipeline is not None
 
-        if max(data.num_timesteps_per_item()) < 3:
-            # If all time series have length 2 or less, we prepend 2 dummy timesteps to the first series
-            first_item_id = data.index.get_level_values(0)[0]
-            dummy_timestamps = pd.date_range(end=data.loc[first_item_id].index[0], periods=3, freq=self.freq)[:-1]
-            full_time_index_first_item = data.loc[first_item_id].index.union(dummy_timestamps)
-            new_index = (
-                pd.MultiIndex.from_product([[first_item_id], full_time_index_first_item], names=data.index.names)
-            ).union(data.index)
-            context_df = data.reindex(new_index).reset_index()
-        else:
-            context_df = data.reset_index().to_data_frame()
-
+        context_df = data.reset_index().to_data_frame()
         batch_size = self.get_hyperparameter("batch_size")
         cross_learning = self.get_hyperparameter("cross_learning")
         context_length = self.get_hyperparameter("context_length")
@@ -266,7 +255,10 @@ class Chronos2Model(AbstractTimeSeriesModel):
             quantile_levels=self.quantile_levels,
             context_length=context_length,
             batch_size=batch_size,
+            # data is already validated and the frequency is known, which also allows forecasting series with
+            # fewer than 3 observations, from which the frequency cannot be inferred
             validate_inputs=False,
+            freq=self.freq,
             cross_learning=cross_learning,
             after_batch=timeout_callback(time_limit),
         )

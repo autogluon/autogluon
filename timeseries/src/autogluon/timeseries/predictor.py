@@ -1638,7 +1638,7 @@ class TimeSeriesPredictor:
         outside of AutoGluon, e.g., for deployment or for sharing it with others.
 
         The exported checkpoint is written in the format defined by the library that implements the model. For
-        example, ``Chronos`` and ``Chronos2`` models are exported as Hugging Face checkpoints:
+        example, ``Chronos``, ``Chronos2`` and ``Chronos3`` models are exported as Hugging Face checkpoints:
 
         .. code-block:: python
 
