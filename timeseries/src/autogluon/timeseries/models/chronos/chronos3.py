@@ -38,9 +38,10 @@ class Chronos3Model(AbstractTimeSeriesModel):
         If True, the cross-learning mode of Chronos-3 is enabled. This means that the model will make joint
         predictions across time series in a batch.
         Note: Enabling this mode makes the results sensitive to the ``batch_size`` used.
-    context_length : int or None, default = None
-        The context length to use for inference. If None, the model will use its default context length
-        of 32768. Shorter context lengths may reduce accuracy, but result in faster inference.
+    context_length : int or None, default = 8192
+        The context length to use for inference. If None, the model will use its maximum context length
+        of 32768. Longer context lengths may improve accuracy for long time series, but result in slower inference
+        and higher memory usage.
     symmetric_averaging : bool, default = True
         If True, each forecast is averaged with the negated forecast of the negated series, which improves
         accuracy at up to twice the compute.
@@ -133,7 +134,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
             "batch_size": 128,
             "device": None,
             "cross_learning": True,
-            "context_length": None,
+            "context_length": 8192,
             "symmetric_averaging": True,
             "trend_differencing": None,
             "context_upsampling": True,
