@@ -255,8 +255,6 @@ class Chronos2Model(AbstractTimeSeriesModel):
             quantile_levels=self.quantile_levels,
             context_length=context_length,
             batch_size=batch_size,
-            # data is already validated and the frequency is known, which also allows forecasting series with
-            # fewer than 3 observations, from which the frequency cannot be inferred
             validate_inputs=False,
             freq=self.freq,
             cross_learning=cross_learning,

@@ -30,7 +30,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
     model_path : str, default = "amazon/chronos-3-base"
         Model path used for the model, i.e., a Hugging Face transformers ``name_or_path``. Can be a
         compatible model name on Hugging Face Hub or a local path to a model directory.
-    batch_size : int, default = 256
+    batch_size : int, default = 128
         Number of series per forward pass during inference, counting each target and covariate as one series.
     device : str, default = None
         Device to use for inference. If None, model will use the GPU if available.
@@ -65,6 +65,17 @@ class Chronos3Model(AbstractTimeSeriesModel):
 
     ag_model_aliases = ["Chronos-3"]
     ag_priority = 75
+    # hyperparameters that are passed to `Chronos3Pipeline.predict_df` as-is
+    _predict_df_hyperparameters = [
+        "batch_size",
+        "context_length",
+        "cross_learning",
+        "symmetric_averaging",
+        "trend_differencing",
+        "context_upsampling",
+        "clip_nonnegative",
+        "snap_integers",
+    ]
 
     _supports_known_covariates = True
     _supports_past_covariates = True
@@ -119,7 +130,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
     def _get_default_hyperparameters(self) -> dict:
         return {
             "model_path": "amazon/chronos-3-base",
-            "batch_size": 256,
+            "batch_size": 128,
             "device": None,
             "cross_learning": True,
             "context_length": None,
@@ -168,6 +179,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
         context_df = data.reset_index().to_data_frame()
         future_df = known_covariates.reset_index().to_data_frame() if known_covariates is not None else None
         context_df, future_df = self._remove_disabled_covariates(context_df, future_df)
+        hyperparameters = self.get_hyperparameters()
 
         forecast_df = self._model_pipeline.predict_df(
             df=context_df,
@@ -175,19 +187,10 @@ class Chronos3Model(AbstractTimeSeriesModel):
             target=self.target,
             prediction_length=self.prediction_length,
             quantile_levels=self.quantile_levels,
-            batch_size=self.get_hyperparameter("batch_size"),
-            context_length=self.get_hyperparameter("context_length"),
-            cross_learning=self.get_hyperparameter("cross_learning"),
-            # data is already validated and the frequency is known, which also allows forecasting series with
-            # fewer than 3 observations, from which the frequency cannot be inferred
             validate_inputs=False,
             freq=self.freq,
-            trend_differencing=self.get_hyperparameter("trend_differencing"),
-            symmetric_averaging=self.get_hyperparameter("symmetric_averaging"),
-            context_upsampling=self.get_hyperparameter("context_upsampling"),
-            clip_nonnegative=self.get_hyperparameter("clip_nonnegative"),
-            snap_integers=self.get_hyperparameter("snap_integers"),
             after_batch=timeout_callback(kwargs.get("time_limit")),
+            **{name: hyperparameters[name] for name in self._predict_df_hyperparameters},
         )
 
         forecast_df = forecast_df.rename(columns={"predictions": "mean"}).drop(columns="target_name")

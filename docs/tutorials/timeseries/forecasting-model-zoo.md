@@ -69,8 +69,8 @@ Note that some of the models' hyperparameters have names and default values that
    DirectTabularModel
    PerStepTabularModel
    RecursiveTabularModel
-   Chronos2Model
    Chronos3Model
+   Chronos2Model
    ChronosModel
    T0Model
    TotoModel
@@ -267,14 +267,14 @@ Deep learning models pretrained on large time series datasets, able to perform z
 
 
 ```{eval-rst}
-.. autoclass:: Chronos2Model
+.. autoclass:: Chronos3Model
    :members: init
 
 ```
 
 
 ```{eval-rst}
-.. autoclass:: Chronos3Model
+.. autoclass:: Chronos2Model
    :members: init
 
 ```
@@ -399,11 +399,11 @@ Models not included in this table currently do not support any additional featur
      - ✅
      - ✅
      -
-   * - :class:`~autogluon.timeseries.models.Chronos2Model`
+   * - :class:`~autogluon.timeseries.models.Chronos3Model`
      -
      - ✅
      - ✅
-   * - :class:`~autogluon.timeseries.models.Chronos3Model`
+   * - :class:`~autogluon.timeseries.models.Chronos2Model`
      -
      - ✅
      - ✅
