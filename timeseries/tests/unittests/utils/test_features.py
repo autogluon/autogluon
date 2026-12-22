@@ -394,7 +394,7 @@ def test_given_past_features_when_permutation_transform_called_then_values_chang
 @pytest.mark.parametrize("known_covariates_real", [["known_real_1", "known_real_2"]])
 @pytest.mark.parametrize("static_features_cat", [["static_cat_1", "static_cat_2"]])
 @pytest.mark.parametrize("shuffle_type", ["naive", "itemwise"])
-def test_given_fixed_seed_when_permutation_transform_called_then_shuffle_indices_are_same(
+def test_given_fixed_seed_when_permutation_transform_called_repeatedly_then_shuffles_differ_but_are_reproducible(
     item_id_to_length,
     known_covariates_real,
     static_features_cat,
@@ -410,20 +410,24 @@ def test_given_fixed_seed_when_permutation_transform_called_then_shuffle_indices
     feat_generator.fit(data.copy())
     covariate_metadata = feat_generator.covariate_metadata
 
-    transform = PermutationFeatureImportanceTransform(
-        covariate_metadata=covariate_metadata,
-        prediction_length=2,
-        shuffle_type=shuffle_type,
-        random_seed=1234,
-    )
-
-    for feature_name in covariate_metadata.covariates:
-        transformed_data_1 = transform.transform(data, feature_name)
-        transformed_data_2 = transform.transform(data, feature_name)
-        assert np.array_equal(
-            transformed_data_1[feature_name].values,
-            transformed_data_2[feature_name].values,
+    def get_transform():
+        return PermutationFeatureImportanceTransform(
+            covariate_metadata=covariate_metadata,
+            prediction_length=2,
+            shuffle_type=shuffle_type,
+            random_seed=1234,
         )
+
+    transform, transform_with_same_seed = get_transform(), get_transform()
+    for feature_name in covariate_metadata.covariates:
+        # repeated calls, such as feature importance iterations, must produce different shuffles
+        transformed_data_1 = transform.transform(data, feature_name)[feature_name].values
+        transformed_data_2 = transform.transform(data, feature_name)[feature_name].values
+        assert not np.array_equal(transformed_data_1, transformed_data_2)
+
+        # a transform with the same seed reproduces the same sequence of shuffles
+        assert np.array_equal(transformed_data_1, transform_with_same_seed.transform(data, feature_name)[feature_name])
+        assert np.array_equal(transformed_data_2, transform_with_same_seed.transform(data, feature_name)[feature_name])
 
 
 @pytest.mark.parametrize(

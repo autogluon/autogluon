@@ -460,21 +460,20 @@ class PermutationFeatureImportanceTransform(AbstractFeatureImportanceTransform):
     ):
         super().__init__(covariate_metadata, prediction_length, **kwargs)
         self.shuffle_type = shuffle_type
-        self.random_seed = random_seed
+        # a single random state for all calls, so that repeated calls (e.g., feature importance iterations) produce
+        # different shuffles, while a fixed random_seed keeps the sequence of shuffles reproducible
+        self._rng = np.random.RandomState(random_seed)
 
     def _transform_static_series(self, feature_data: pd.Series, is_categorical: bool) -> Any:
-        return feature_data.sample(frac=1, random_state=self.random_seed).values
+        return feature_data.sample(frac=1, random_state=self._rng).values
 
     def _transform_series(self, feature_data: pd.Series, is_categorical: bool) -> pd.Series:
-        # set random state once to shuffle 'independently' for different items
-        rng = np.random.RandomState(self.random_seed)
-
         if self.shuffle_type == "itemwise":
             return feature_data.groupby(level=TimeSeriesDataFrame.ITEMID, sort=False).transform(
-                lambda x: x.sample(frac=1, random_state=rng).values
+                lambda x: x.sample(frac=1, random_state=self._rng).values
             )
         elif self.shuffle_type == "naive":
-            return pd.Series(feature_data.sample(frac=1, random_state=rng).values, index=feature_data.index)
+            return pd.Series(feature_data.sample(frac=1, random_state=self._rng).values, index=feature_data.index)
         else:
             raise ValueError(f"Unknown shuffle_type: {self.shuffle_type}")
 
