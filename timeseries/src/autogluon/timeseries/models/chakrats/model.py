@@ -45,7 +45,9 @@ class ChakraTSModel(AbstractTimeSeriesModel):
 
     The ``yhatmodels`` code is Apache-2.0. The ChakraTS-OS-10M weights are released under a **non-commercial**
     license (research, evaluation and benchmarks), which applies to their use through AutoGluon as well; a notice is
-    logged when the model is fit.
+    logged when the weights are loaded. AutoGluon does not accept the license on the user's behalf: by default,
+    ``yhatmodels`` asks for its own one-time acceptance before the first download. Set ``accept_license=True`` if you
+    have read the license and accept it.
 
     References
     ----------
@@ -69,7 +71,8 @@ class ChakraTSModel(AbstractTimeSeriesModel):
     batch_size : int, default = 256
         Number of time series passed to the model at once. The model splits them into forward passes by its own
         memory budget and retries a pass in halves if the accelerator runs out of memory; the time limit is checked
-        after each batch.
+        after each batch. With ``cross_learning``, the groups are formed within each batch, so results depend on
+        ``batch_size``.
     device : str or None, default = None
         Device used for inference. If None, CUDA is used when available and CPU otherwise.
     context_length : int or None, default = None
@@ -82,8 +85,13 @@ class ChakraTSModel(AbstractTimeSeriesModel):
         If True, past covariates are not provided to the model.
     cross_learning : bool, default = False
         If True, series without covariates are forecast together in groups of 16, so the model's cross-series layers
-        read related series together, as it was trained to; results then depend on which series share a group. If
-        False, each series is forecast on its own. This matches ``cross_learning`` in Chronos-2.
+        read related series together, as it was trained to. The groups are formed within each batch of ``batch_size``
+        series, after sorting them by length, so results depend on which series share a group and therefore on
+        ``batch_size``. If False, each series is forecast on its own. This matches ``cross_learning`` in Chronos-2.
+    accept_license : bool, default = False
+        Set to True if you have read the license of the weights and accept it (for ChakraTS-OS-10M, the non-commercial
+        license on its Hugging Face page). If False, ``yhatmodels``' own one-time license acceptance runs before the
+        first download.
     """
 
     ag_priority = 50
@@ -153,14 +161,13 @@ class ChakraTSModel(AbstractTimeSeriesModel):
                 "ChakraTSModel requires the optional yhatmodels runtime. Install it with "
                 '`pip install "autogluon.timeseries[chakrats]"`.'
             )
-        # For YHat Labs' checkpoints, yhatmodels' own license step (a yhatlabs.com account) is skipped and
-        # _log_license names the license instead. Other repositories keep yhatmodels' acceptance step.
         self._model = ChakraTS.from_pretrained(
             self.model_path,
             device=self._get_device(),
             revision=self.get_hyperparameter("revision"),
-            accept_license=self._is_yhatlabs_checkpoint(),
+            accept_license=bool(self.get_hyperparameter("accept_license")),
         )
+        self._log_license()
 
     def _is_yhatlabs_checkpoint(self) -> bool:
         return self.model_path.startswith("yhatlabs/")
@@ -196,6 +203,7 @@ class ChakraTSModel(AbstractTimeSeriesModel):
             "disable_known_covariates": False,
             "disable_past_covariates": False,
             "cross_learning": False,
+            "accept_license": False,
         }
 
     @property
@@ -210,6 +218,7 @@ class ChakraTSModel(AbstractTimeSeriesModel):
             "disable_known_covariates",
             "disable_past_covariates",
             "cross_learning",
+            "accept_license",
         ]
 
     def _more_tags(self) -> dict:

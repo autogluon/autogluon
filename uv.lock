@@ -881,7 +881,6 @@ all = [
     { name = "autogluon-core", extra = ["raytune"] },
     { name = "tfc-t0", version = "0.6.0", source = { registry = "https://pypi.org/simple" }, extra = ["torch"], marker = "python_full_version < '3.11'" },
     { name = "tfc-t0", version = "0.6.1", source = { registry = "https://pypi.org/simple" }, extra = ["torch"], marker = "python_full_version >= '3.11'" },
-    { name = "yhatmodels" },
 ]
 chakrats = [
     { name = "yhatmodels" },
@@ -898,6 +897,7 @@ tests = [
     { name = "pytest" },
     { name = "pytest-timeout" },
     { name = "ruff" },
+    { name = "yhatmodels" },
 ]
 
 [package.metadata]
@@ -937,8 +937,8 @@ requires-dist = [
     { name = "tqdm", specifier = ">=4.38,<5" },
     { name = "transformers", extras = ["sentencepiece"], specifier = ">=5.3,<5.15" },
     { name = "utilsforecast", specifier = ">=0.2.3,<0.2.12" },
-    { name = "yhatmodels", marker = "extra == 'all'", specifier = ">=0.1.3,<0.2" },
     { name = "yhatmodels", marker = "extra == 'chakrats'", specifier = ">=0.1.3,<0.2" },
+    { name = "yhatmodels", marker = "extra == 'tests'", specifier = ">=0.1.3,<0.2" },
 ]
 provides-extras = ["tests", "ray", "t0", "chakrats", "all"]
 

@@ -71,7 +71,9 @@ extras_require = {
     ],
 }
 
-extras_require["all"] = extras_require["ray"] + extras_require["t0"] + extras_require["chakrats"]
+# ChakraTS-OS-10M's weights are non-commercial: installed for the tests only, not with `all`
+extras_require["all"] = extras_require["ray"] + extras_require["t0"]
+extras_require["tests"] += extras_require["chakrats"]
 
 install_requires = ag.get_dependency_version_ranges(install_requires)
 

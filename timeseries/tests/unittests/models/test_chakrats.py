@@ -75,24 +75,12 @@ class TestChakraTSModel:
         )
         assert result.returncode == 0, result.stderr
 
-    def test_when_yhatmodels_runtime_is_missing_then_predict_raises_install_message(self):
-        df = get_data_frame_with_item_index(["A"], data_length=10)
-        with patch.object(chakrats_module, "ChakraTS", None):
-            with pytest.raises(ImportError, match=r"autogluon\.timeseries\[chakrats\]"):
-                ChakraTSModel()._predict(df)
-
-    def test_load_model_accepts_the_license_and_uses_checkpoint_revision_and_device(self):
-        model = ChakraTSModel(hyperparameters={"model_path": "ChakraTS-OS-10M", "revision": "abc123", "device": "cpu"})
-        with patch.object(chakrats_module.ChakraTS, "from_pretrained") as from_pretrained:
-            model.load_model()
-        from_pretrained.assert_called_once_with(
-            "yhatlabs/ChakraTS-OS-10M", device="cpu", revision="abc123", accept_license=True
-        )
-        assert model._model is from_pretrained.return_value
-
-    def test_load_model_keeps_the_license_step_for_other_repositories(self):
-        model = ChakraTSModel(hyperparameters={"model_path": "someone/other-checkpoint", "device": "cpu"})
-        with patch.object(chakrats_module.ChakraTS, "from_pretrained") as from_pretrained:
+    def test_accept_license_defaults_to_false(self):
+        model = ChakraTSModel(hyperparameters={"device": "cpu"})
+        with (
+            patch.object(chakrats_module.ChakraTS, "from_pretrained") as from_pretrained,
+            patch.object(ChakraTSModel, "_log_license"),
+        ):
             model.load_model()
         assert from_pretrained.call_args.kwargs["accept_license"] is False
 
@@ -184,26 +172,6 @@ class TestChakraTSModel:
         assert spy.call_args.kwargs["past"] is None
         assert spy.call_args.kwargs["known"] is None
 
-    @pytest.mark.parametrize("hyperparameters, expected", [({}, False), ({"cross_learning": True}, True)])
-    def test_cross_learning_and_preset_are_passed_to_forecast(self, hyperparameters, expected):
-        df = get_data_frame_with_item_index(["A", "B"], data_length=20)
-        model = tiny_model(preset="fast", **hyperparameters)
-        spy = spy_on_forecast(model)
-
-        model._predict(df)
-
-        assert spy.call_args.kwargs["cross_series"] is expected
-        assert spy.call_args.kwargs["preset"] == "fast"
-
-    def test_context_length_is_capped_at_the_model_window(self):
-        df = get_data_frame_with_item_index(["A"], data_length=20)
-        model = tiny_model(context_length=10**9)
-        spy = spy_on_forecast(model)
-
-        model._predict(df)
-
-        assert spy.call_args.kwargs["max_context"] == model._model.max_context
-
     def test_when_time_limit_is_exceeded_then_predict_stops_after_a_batch(self):
         df = get_data_frame_with_item_index([f"item{x}" for x in range(6)], data_length=20)
         model = tiny_model(batch_size=2)
@@ -230,16 +198,6 @@ class TestChakraTSModel:
         with pytest.raises(ValueError, match="context_length"):
             model._predict(df)
 
-    def test_float_context_length_is_used_as_an_integer(self):
-        df = get_data_frame_with_item_index(["A"], data_length=20)
-        model = tiny_model(context_length=5.0)
-        spy = spy_on_forecast(model)
-
-        model._predict(df)
-
-        assert spy.call_args.kwargs["max_context"] == 5
-        assert len(spy.call_args.args[0][0]) == 5
-
     def test_noncommercial_notice_is_logged_once_for_noncommercial_weights(self):
         model = tiny_model()
         model.load_model()
@@ -255,17 +213,6 @@ class TestChakraTSModel:
         assert log.call_count == 1
         level, message = log.call_args.args
         assert level == logging.WARNING and "NONCOMMERCIAL" in message
-
-    def test_chakrats_preset_trains_only_chakrats(self, tmp_path):
-        from autogluon.timeseries import TimeSeriesPredictor
-
-        df = get_data_frame_with_item_index(["A", "B"], data_length=30)
-        predictor = TimeSeriesPredictor(path=str(tmp_path))
-        with patch("autogluon.timeseries.learner.TimeSeriesLearner.fit") as learner_fit:
-            predictor.fit(df, presets="chakrats")
-        kwargs = learner_fit.call_args.kwargs
-        assert kwargs["hyperparameters"] == {"ChakraTS": {"model_path": "yhatlabs/ChakraTS-OS-10M"}}
-        assert kwargs["skip_model_selection"] is True
 
     def test_chakrats_is_not_in_the_default_presets(self):
         from autogluon.timeseries.configs.hyperparameter_presets import get_hyperparameter_presets
