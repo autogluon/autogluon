@@ -90,11 +90,6 @@ class Chronos3Model(AbstractTimeSeriesModel):
             hyperparameters=hyperparameters,
             **kwargs,
         )
-        if self.get_hyperparameters().get("fine_tune"):
-            raise ValueError(
-                "Chronos-3 does not support fine-tuning. Use Chronos-3 in zero-shot mode, or fine-tune Chronos-2 "
-                'with `hyperparameters={"Chronos2": {"fine_tune": True}}`.'
-            )
         self._model_pipeline = None
 
     def save(self, path: str | None = None, verbose: bool = True) -> str:
@@ -115,6 +110,11 @@ class Chronos3Model(AbstractTimeSeriesModel):
         verbosity: int = 2,
         **kwargs,
     ) -> None:
+        if self.get_hyperparameters().get("fine_tune"):
+            raise ValueError(
+                "Chronos-3 does not support fine-tuning. Use Chronos-3 in zero-shot mode, or fine-tune Chronos-2 "
+                'with `hyperparameters={"Chronos2": {"fine_tune": True}}`.'
+            )
         self._check_fit_params()
         self._log_unused_hyperparameters()
         self.load_model_pipeline()
