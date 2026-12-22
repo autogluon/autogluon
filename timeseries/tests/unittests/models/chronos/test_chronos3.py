@@ -2,8 +2,10 @@ from unittest import mock
 
 import pytest
 
+from autogluon.timeseries import TimeSeriesPredictor
 from autogluon.timeseries.models.chronos import Chronos3Model
 
+from ...common import DUMMY_TS_DATAFRAME
 from ..common import CHRONOS3_MODEL_PATH
 
 PREDICTION_LENGTH = 5
@@ -55,3 +57,9 @@ def test_when_covariates_disabled_then_chronos3_does_not_use_them(df_with_covari
     assert df_columns.isdisjoint(covariate_metadata.past_covariates) == disable_past
     assert df_columns.isdisjoint(covariate_metadata.known_covariates) == disable_known
     assert (call_kwargs["future_df"] is None) == disable_known
+
+
+def test_when_fine_tune_requested_then_predictor_fit_raises(tmp_path):
+    predictor = TimeSeriesPredictor(prediction_length=PREDICTION_LENGTH, path=str(tmp_path), verbosity=0)
+    with pytest.raises(ValueError, match="does not support fine-tuning"):
+        predictor.fit(DUMMY_TS_DATAFRAME, hyperparameters={"Chronos3": {"fine_tune": True}})
