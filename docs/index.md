@@ -166,8 +166,9 @@ similarity = utils.compute_semantic_similarity(q_embedding, doc_embedding)
 
 :::{tab} Object Detection
 ```ipython
-# Install mmcv-related dependencies
-!mim install "mmcv==2.1.0"
+# Install mmcv-related dependencies. openmim and the MMCV build need setuptools<82 (pkg_resources).
+!pip install "setuptools<82" openmim
+!pip install "mmcv==2.1.0" --no-build-isolation
 !pip install "mmdet==3.2.0"
 
 from autogluon.multimodal import MultiModalPredictor

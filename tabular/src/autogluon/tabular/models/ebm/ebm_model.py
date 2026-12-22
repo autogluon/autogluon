@@ -133,13 +133,19 @@ class EBMModel(AbstractModel):
         return {"can_refit_full": True}
 
     def _estimate_memory_usage(self, X: pd.DataFrame, y: pd.Series | None = None, **kwargs) -> int:
+        # `X` holds only the features `ag.keep_top_features` keeps, which a fit has not picked yet, so the names
+        # passed to EBM are the model's features that `X` holds.
+        features = self._features
+        if features is not None:
+            columns = set(X.columns)
+            features = [feature for feature in features if feature in columns]
         return self.estimate_memory_usage_static(
             X=X,
             y=y,
             hyperparameters=self._get_model_params(),
             problem_type=self.problem_type,
             num_classes=self.num_classes,
-            features=self._features,
+            features=features,
             **kwargs,
         )
 

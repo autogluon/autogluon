@@ -50,7 +50,7 @@ def test_metric_log_loss(metric_name, class_num):
         y_true=targets,
         y_pred=preds,
     )
-    assert pytest.approx(score1, 1e-6) == score2
+    assert pytest.approx(float(score1), 1e-6) == float(score2)
 
 
 @pytest.mark.parametrize(
@@ -82,7 +82,7 @@ def test_metric_bce_with_logits_loss(problem_type, loss_func_name):
     preds = preds.sigmoid()
     bceloss = torch.nn.BCELoss()
     score2 = bceloss(input=preds, target=targets)
-    assert pytest.approx(score1, 1e-6) == score2
+    assert pytest.approx(float(score1), 1e-6) == float(score2)
 
 
 # TODO (1): torchmetrics will give slightly different result under multi GPU runs
