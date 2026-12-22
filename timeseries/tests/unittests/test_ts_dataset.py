@@ -60,16 +60,28 @@ SAMPLE_ITERABLE = [
 ]
 
 
-def test_from_iterable():
-    ts_df = TimeSeriesDataFrame(SAMPLE_ITERABLE)
+def _reuse_record(items):
+    record = {"target": []}
+    for item in items:
+        record["target"][:] = item["target"]
+        if "start" in item:
+            record["start"] = item["start"]
+        else:
+            record.pop("start", None)
+        yield record
+
+
+@pytest.mark.parametrize("as_iterable", [list, iter, _reuse_record])
+def test_from_iterable(as_iterable):
+    ts_df = TimeSeriesDataFrame.from_iterable_dataset(as_iterable(SAMPLE_ITERABLE), num_cpus=1)
     pd.testing.assert_frame_equal(ts_df, SAMPLE_TS_DATAFRAME, check_dtype=True, check_index_type=False)
 
-    with pytest.raises(ValueError):
-        TimeSeriesDataFrame([])
+    with pytest.raises(ValueError, match="no time-series"):
+        TimeSeriesDataFrame(as_iterable([]), num_cpus=1)
 
-    sample_iter = [{"target": [0, 1, 2]}]
-    with pytest.raises(ValueError):
-        TimeSeriesDataFrame(sample_iter)
+    sample_iter = [SAMPLE_ITERABLE[0], {"target": [0, 1, 2]}]
+    with pytest.raises(ValueError, match=r"^1\D.*must have 'target' and 'start'"):
+        TimeSeriesDataFrame(as_iterable(sample_iter), num_cpus=1)
 
 
 def test_validate_data_frame():
