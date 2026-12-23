@@ -9,6 +9,7 @@ from scipy.sparse import coo_matrix
 from sklearn.metrics import cohen_kappa_score
 from sklearn.utils import check_consistent_length
 from sklearn.utils.multiclass import unique_labels
+from sklearn.utils.validation import _check_sample_weight
 
 try:
     from sklearn.metrics._classification import _check_targets, type_of_target
@@ -34,7 +35,7 @@ def _check_targets_compat(solution, prediction):
     return out[:3]
 
 
-def balanced_accuracy(solution, prediction):
+def balanced_accuracy(solution, prediction, *, sample_weight=None):
     y_type, solution, prediction = _check_targets_compat(solution, prediction)
 
     if y_type not in ["binary", "multiclass", "multilabel-indicator"]:
@@ -71,25 +72,33 @@ def balanced_accuracy(solution, prediction):
     else:
         raise NotImplementedError(f"bac_metric does not support task type {y_type}")
 
-    fn = np.sum(np.multiply(solution, (1 - prediction)), axis=0, dtype=float)
-    tp = np.sum(np.multiply(solution, prediction), axis=0, dtype=float)
+    if sample_weight is not None:
+        sample_weight = _check_sample_weight(sample_weight, solution, dtype=np.float64)
+
+    def sum_counts(indicator):
+        if sample_weight is None:
+            return np.sum(indicator, axis=0, dtype=float)
+        return sample_weight @ indicator
+
+    fn = sum_counts(solution * (1 - prediction))
+    tp = sum_counts(solution * prediction)
     # A class with no samples in `solution` has no recall, so it is left out of the average, as in sklearn's
     # `balanced_accuracy_score`. The bounding below would give it a recall of 1: a class found only in `prediction`
     # raised the score, so predicting a class absent from `solution` scored better than predicting a present one.
     pos_present = (tp + fn) > 0
-    # Bounding to avoid division by 0
-    eps = 1e-15
+    # Keep the historical unweighted floor. A fixed floor would distort small sample weights.
+    eps = 1e-15 if sample_weight is None else 0.0
     tp = np.maximum(eps, tp)
     pos_num = np.maximum(eps, tp + fn)
-    tpr = tp / pos_num  # true positive rate (sensitivity)
+    tpr = np.divide(tp, pos_num, out=np.ones_like(tp), where=pos_num != 0)  # true positive rate (sensitivity)
 
     if y_type in ("binary", "multilabel-indicator"):
-        tn = np.sum(np.multiply((1 - solution), (1 - prediction)), axis=0, dtype=float)
-        fp = np.sum(np.multiply((1 - solution), prediction), axis=0, dtype=float)
+        tn = sum_counts((1 - solution) * (1 - prediction))
+        fp = sum_counts((1 - solution) * prediction)
         neg_present = (tn + fp) > 0
         tn = np.maximum(eps, tn)
         neg_num = np.maximum(eps, tn + fp)
-        tnr = tn / neg_num  # true negative rate (specificity)
+        tnr = np.divide(tn, neg_num, out=np.ones_like(tn), where=neg_num != 0)  # true negative rate (specificity)
         if y_type == "binary":
             bac = np.array([tnr, tpr])[np.array([neg_present, pos_present])]
         else:
