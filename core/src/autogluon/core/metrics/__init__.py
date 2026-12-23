@@ -607,15 +607,28 @@ symmetric_mean_absolute_percentage_error = make_scorer(
 symmetric_mean_absolute_percentage_error.add_alias("smape")
 
 
-def local_spearmanr(y_true, y_pred):
-    return float(scipy.stats.spearmanr(y_true, y_pred)[0])
+def _weighted_corrcoef(x, y, sample_weight) -> float:
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    w = np.asarray(sample_weight, dtype=float)
+    cov = np.cov(x, y, aweights=w)
+    return float(cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1]))
+
+
+def local_spearmanr(y_true, y_pred, sample_weight=None):
+    if sample_weight is None:
+        return float(scipy.stats.spearmanr(y_true, y_pred)[0])
+    # Weighted Spearman: weighted Pearson correlation of the ranks.
+    return _weighted_corrcoef(scipy.stats.rankdata(y_true), scipy.stats.rankdata(y_pred), sample_weight)
 
 
 spearmanr = make_scorer("spearmanr", local_spearmanr, optimum=1.0, greater_is_better=True)
 
 
-def local_pearsonr(y_true, y_pred):
-    return float(scipy.stats.pearsonr(y_true, y_pred)[0])
+def local_pearsonr(y_true, y_pred, sample_weight=None):
+    if sample_weight is None:
+        return float(scipy.stats.pearsonr(y_true, y_pred)[0])
+    return _weighted_corrcoef(y_true, y_pred, sample_weight)
 
 
 pearsonr = make_scorer("pearsonr", local_pearsonr, optimum=1.0, greater_is_better=True)
