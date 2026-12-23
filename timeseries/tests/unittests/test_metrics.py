@@ -17,7 +17,7 @@ from gluonts.ev.metrics import Metric as GluonTSMetric
 from gluonts.model.evaluation import evaluate_forecasts
 from gluonts.model.forecast import QuantileForecast
 
-from autogluon.timeseries import TimeSeriesPredictor
+from autogluon.timeseries import TimeSeriesDataFrame, TimeSeriesPredictor
 from autogluon.timeseries.metrics import (
     AVAILABLE_METRICS,
     DEFAULT_METRIC_NAME,
@@ -443,6 +443,23 @@ def test_when_horizon_weight_is_all_ones_then_metric_value_does_not_change(metri
         data=test, predictions=predictions
     )
     assert np.isclose(orig_score, weighted_score)
+
+
+@pytest.mark.parametrize("metric_cls", [AVAILABLE_METRICS[name] for name in ["MAE", "MASE", "RMSSE", "SQL"]])
+def test_horizon_weight_is_applied_per_item_with_interleaved_rows(metric_cls):
+    dates = pd.date_range("2024-01-01", periods=4, freq="D")
+    index = pd.MultiIndex.from_product([["a", "b"], dates], names=["item_id", "timestamp"])
+    data = TimeSeriesDataFrame(pd.DataFrame({"target": [2, 4, 6, 8, 4, 8, 12, 16]}, index=index, dtype=float))
+    future = data.slice_by_timestep(-2, None)
+    predictions = TimeSeriesDataFrame(
+        pd.DataFrame({"mean": [6, 4, 12, 8], "0.5": [6, 4, 12, 8]}, index=future.index, dtype=float)
+    )
+    scorer = metric_cls(prediction_length=2, seasonal_period=1, horizon_weight=[0, 1])
+    expected = 6.0 if scorer.name == "MAE" else 2.0
+    assert scorer.error(data, predictions) == pytest.approx(expected)
+    assert scorer.error(data.sort_index(level="timestamp"), predictions.sort_index(level="timestamp")) == pytest.approx(
+        expected
+    )
 
 
 @pytest.mark.parametrize("metric_cls", AVAILABLE_METRICS.values())
