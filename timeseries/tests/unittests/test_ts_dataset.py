@@ -899,8 +899,12 @@ def test_when_static_features_contain_item_id_column_that_is_unused_then_column_
     static_df = SAMPLE_STATIC_DATAFRAME.copy()
     static_df["custom_id"] = static_df[ITEMID]
 
+    original_static_df = static_df.copy()
+
     ts_df = TimeSeriesDataFrame.from_data_frame(df, id_column="custom_id", static_features_df=static_df)
     assert f"__{ITEMID}" in ts_df.static_features.columns
+    # the dataframe provided by the user is not modified
+    pd.testing.assert_frame_equal(static_df, original_static_df)
 
 
 def test_when_data_contains_timestamp_column_that_is_unused_then_column_is_renamed():

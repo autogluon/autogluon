@@ -412,8 +412,8 @@ class TimeSeriesDataFrame(pd.DataFrame):
                 logger.warning(
                     f"Renaming existing column '{cls.ITEMID}' -> '__{cls.ITEMID}' to avoid name collisions."
                 )
-                static_features.rename(columns={cls.ITEMID: "__" + cls.ITEMID}, inplace=True)
-            static_features.rename(columns={id_column: cls.ITEMID}, inplace=True)
+                static_features = static_features.rename(columns={cls.ITEMID: "__" + cls.ITEMID})
+            static_features = static_features.rename(columns={id_column: cls.ITEMID})
         return static_features
 
     @property
