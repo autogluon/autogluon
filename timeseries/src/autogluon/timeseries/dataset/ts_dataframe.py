@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import itertools
 import logging
 import reprlib
 from collections.abc import Iterable
@@ -198,19 +197,15 @@ class TimeSeriesDataFrame(pd.DataFrame):
 
     @classmethod
     def _construct_tsdf_from_iterable_dataset(cls, iterable_dataset: Iterable, num_cpus: int = -1) -> pd.DataFrame:
-        def load_single_item(item_id: int, ts: dict) -> pd.DataFrame:
-            start_timestamp = ts["start"]
-            freq = start_timestamp.freq
-            if isinstance(start_timestamp, pd.Period):
-                start_timestamp = start_timestamp.to_timestamp(how="S")
-            target = ts["target"]
-            datetime_index = tuple(pd.date_range(start_timestamp, periods=len(target), freq=freq))
+        def load_single_item(item_id: int, start: pd.Period, target) -> pd.DataFrame:
+            datetime_index = tuple(pd.date_range(start.to_timestamp(how="S"), periods=len(target), freq=start.freq))
             idx = pd.MultiIndex.from_product([(item_id,), datetime_index], names=[cls.ITEMID, cls.TIMESTAMP])
             return pd.Series(target, name="target", index=idx).to_frame()
 
-        cls._validate_iterable(iterable_dataset)
+        validated_items = cls._validate_iterable(iterable_dataset)
         all_ts = Parallel(n_jobs=num_cpus)(
-            delayed(load_single_item)(item_id, ts) for item_id, ts in enumerate(iterable_dataset)
+            delayed(load_single_item)(item_id, start, target)
+            for item_id, (start, target) in enumerate(validated_items)
         )
         return pd.concat(all_ts)
 
@@ -252,21 +247,24 @@ class TimeSeriesDataFrame(pd.DataFrame):
             raise ValueError(f"all entries in column `{cls.ITEMID}` must be of integer or string dtype")
 
     @classmethod
-    def _validate_iterable(cls, data: Iterable):
+    def _validate_iterable(cls, data: Iterable) -> list[tuple[pd.Period, Any]]:
         if not isinstance(data, Iterable):
             raise ValueError("data must be of type Iterable.")
 
-        first = next(iter(data), None)
-        if first is None:
-            raise ValueError("data has no time-series.")
-
-        for i, ts in enumerate(itertools.chain([first], data)):
+        items = []
+        for i, ts in enumerate(data):
             if not isinstance(ts, dict):
                 raise ValueError(f"{i}'th time-series in data must be a dict, got{type(ts)}")
             if not ("target" in ts and "start" in ts):
                 raise ValueError(f"{i}'th time-series in data must have 'target' and 'start', got{ts.keys()}")
             if not isinstance(ts["start"], pd.Period):
                 raise ValueError(f"{i}'th time-series must have a pandas Period as 'start', got {ts['start']}")
+            # Iterators can refill a list for each record. Keep the values until joblib consumes them.
+            target = ts["target"]
+            items.append((ts["start"], target.copy() if isinstance(target, list) else target))
+        if not items:
+            raise ValueError("data has no time-series.")
+        return items
 
     @classmethod
     def from_data_frame(
@@ -370,7 +368,9 @@ class TimeSeriesDataFrame(pd.DataFrame):
         ----------
         iterable_dataset: Iterable
             An iterator over dictionaries, each with a ``target`` field specifying the value of the
-            (univariate) time series, and a ``start`` field with the starting time as a pandas Period .
+            (univariate) time series, and a ``start`` field with the starting time as a pandas Period.
+            The input is validated in one pass before conversion. Array-backed targets are retained
+            by reference and must remain unchanged until this method returns.
             Example::
 
                 iterable_dataset = [
