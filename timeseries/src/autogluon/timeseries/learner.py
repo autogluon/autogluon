@@ -65,6 +65,7 @@ class TimeSeriesLearner(AbstractLearner):
         val_step_size: int | None = None,
         refit_every_n_windows: int | None = 1,
         random_seed: int | None = None,
+        time_limit_policy: Literal["split", "sequential"] = "split",
         **kwargs,
     ) -> None:
         self._time_limit = time_limit
@@ -117,6 +118,7 @@ class TimeSeriesLearner(AbstractLearner):
             ensemble_hyperparameters=ensemble_hyperparameters,
             excluded_model_types=kwargs.get("excluded_model_types"),
             time_limit=time_limit,
+            time_limit_policy=time_limit_policy,
             random_seed=random_seed,
         )
 
