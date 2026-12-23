@@ -8,6 +8,7 @@ _HF_HUB_DEPENDENCIES = [
     "autogluon/chronos-t5-tiny",
     "autogluon/chronos-bolt-tiny",
     "autogluon/chronos-2-small",
+    "amazon/chronos-3-tiny",
     "Datadog/Toto-Open-Base-1.0",
     "Datadog/Toto-2.0-4m",
 ]

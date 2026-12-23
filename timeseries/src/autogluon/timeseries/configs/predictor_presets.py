@@ -25,6 +25,14 @@ def get_predictor_presets() -> dict[str, Any]:
             "num_val_windows": "auto",
             "refit_every_n_windows": "auto",
         },
+        # Chronos-3 models
+        **{
+            f"chronos3_{size}": {
+                "hyperparameters": {"Chronos3": {"model_path": f"amazon/chronos-3-{size}"}},
+                "skip_model_selection": True,
+            }
+            for size in ["tiny", "mini", "small", "base", "large"]
+        },
         # Chronos-2 models
         chronos2={
             "hyperparameters": {"Chronos2": {"model_path": "autogluon/chronos-2"}},
