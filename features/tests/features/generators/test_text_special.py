@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 from packaging.version import Version
 
 from autogluon.common.features.feature_metadata import FeatureMetadata
@@ -108,3 +109,34 @@ def test_text_special_feature_generator_categorical_nan(generator_helper, data_h
     )
 
     assert expected_output_data_feat_lower_ratio == list(map(int, output_data["text.lower_ratio"].values))
+
+
+def test_text_special_feature_generator_custom_symbols():
+    """Custom symbols must be matched literally rather than treated as regex patterns."""
+    input_data = pd.DataFrame(
+        {
+            "text": [
+                "w 11 ++ ...",
+                "abc .xy + 23",
+                "ww 1",
+            ]
+        }
+    )
+    feature_metadata = FeatureMetadata(
+        type_map_raw={"text": "object"},
+        type_map_special={"text": ["text"]},
+    )
+    generator = TextSpecialFeatureGenerator(
+        symbols=["w", "1", "++", "..."],
+        min_occur_ratio=0,
+        min_occur_offset=0,
+        bin_features=False,
+        post_drop_duplicates=False,
+    )
+
+    output_data = generator.fit_transform(X=input_data, feature_metadata_in=feature_metadata)
+
+    assert list(output_data["text.symbol_count.w"]) == [1, 0, 2]
+    assert list(output_data["text.symbol_count.1"]) == [2, 0, 1]
+    assert list(output_data["text.symbol_count.++"]) == [1, 0, 0]
+    assert list(output_data["text.symbol_count...."]) == [1, 0, 0]
