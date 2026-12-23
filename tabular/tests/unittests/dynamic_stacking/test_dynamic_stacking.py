@@ -461,3 +461,27 @@ def test_dynamic_stacking_false_allows_two_groups():
     )
     assert len(predictor.predict_oof()) == len(df)
     shutil.rmtree(predictor.path)
+
+
+def test_dynamic_stacking_sub_fit_failure_after_learner_fit_does_not_block_main_fit(monkeypatch):
+    """An in-process sub-fit that fails after the learner is fit (e.g. in refit_full) must not leave
+    the predictor holding the fit sub-fit learner, which made the main fit raise "Learner is already fit."
+    """
+    from autogluon.tabular import TabularPredictor
+
+    original_post_fit = TabularPredictor._post_fit
+    calls = []
+
+    def failing_first_post_fit(self, *args, **kwargs):
+        calls.append(None)
+        if len(calls) == 1:
+            raise RuntimeError("sub-fit post-fit failure")
+        return original_post_fit(self, *args, **kwargs)
+
+    monkeypatch.setattr(TabularPredictor, "_post_fit", failing_first_post_fit)
+
+    df = _grouped_toy_for_dystack()
+    predictor = _fit_dystack_groups(df, groups=None)
+    assert len(calls) == 2, "expected one failed sub-fit and one main fit"
+    assert len(predictor.predict_oof()) == len(df)
+    shutil.rmtree(predictor.path)
