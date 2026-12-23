@@ -1,5 +1,6 @@
 import gc
 import logging
+import time
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,7 @@ from autogluon.common.features.types import R_CATEGORY, R_FLOAT, R_INT
 
 from ..constants import BINARY, MULTICLASS, REGRESSION
 from ..metrics import mean_squared_error
+from ..utils.exceptions import TimeLimitExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -30,15 +32,25 @@ def format_distillation_labels(y, problem_type, num_classes=None, eps_labelsmoot
     return y
 
 
+def _check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeLimitExceeded
+
+
 def augment_data(
-    X, feature_metadata: FeatureMetadata, augmentation_data=None, augment_method="spunge", augment_args=None
+    X,
+    feature_metadata: FeatureMetadata,
+    augmentation_data=None,
+    augment_method="spunge",
+    augment_args=None,
+    deadline=None,
 ):
-    """augment_method options: ['spunge', 'munge']"""
-    if augment_args is None:
-        augment_args = {}
+    """Generate or reuse augmented data, stopping at the optional monotonic deadline."""
+    _check_deadline(deadline)
     if augmentation_data is not None:
         X_aug = augmentation_data
     else:
+        augment_args = dict(augment_args or {}, deadline=deadline)
         if "num_augmented_samples" not in augment_args:
             if "max_size" not in augment_args:
                 augment_args["max_size"] = np.inf
@@ -55,7 +67,10 @@ def augment_data(
 
     # return postprocess_augmented(X_aug, X)  # TODO: dropping duplicates is much more efficient, but may skew distribution for entirely-categorical data with few categories.
     logger.log(15, f"Augmented training dataset with {len(X_aug)} extra datapoints")
-    return X_aug.reset_index(drop=True)
+    _check_deadline(deadline)
+    X_aug = X_aug.reset_index(drop=True)
+    _check_deadline(deadline)
+    return X_aug
 
 
 def postprocess_augmented(X_aug, X):
@@ -73,6 +88,7 @@ def spunge_augment(
     num_augmented_samples=10000,
     frac_perturb=0.1,
     continuous_feature_noise=0.1,
+    deadline=None,
     **kwargs,
 ):
     """Generates synthetic datapoints for learning to mimic teacher model in distillation
@@ -95,6 +111,7 @@ def spunge_augment(
     # Store original categories to restore later
     original_categories = {}
     for feature in category_featnames:
+        _check_deadline(deadline)
         current_categories = X[feature].cat.categories
         original_categories[feature] = current_categories
         if nan_category in current_categories:
@@ -112,24 +129,23 @@ def spunge_augment(
     _, y_i = X.shape
     feature_count = int(frac_perturb * y_i)
     # Builds our new frame with much less copying than before
+    _check_deadline(deadline)
     X_aug = pd.concat([X] * (int(num_augmented_samples / len(X)) + 1)).copy()[:num_augmented_samples]
     x_aug_i, _ = X_aug.shape
     X_aug.reset_index(drop=True, inplace=True)
-    arr = np.array([np.random.choice(y_i, replace=False, size=feature_count) for _ in range(x_aug_i)])
-    max_col = y_i
+    _check_deadline(deadline)
+    mask = np.zeros((x_aug_i, y_i), dtype=bool)
+    for row in range(x_aug_i):
+        _check_deadline(deadline)
+        mask[row, np.random.choice(y_i, replace=False, size=feature_count)] = True
 
-    # Create an empty boolean array of appropriate shape
-    n_rows = arr.shape[0]
-    mask = np.zeros((n_rows, max_col), dtype=bool)
-
-    # Use advanced indexing to set the specified positions to True
-    row_indices = np.arange(n_rows)[:, None]
-    mask[row_indices, arr] = True
     mask = mask.T
     for i, col in enumerate(mask):
+        _check_deadline(deadline)
         X_aug.loc[col, X.columns[i]] = X.iloc[:, i].sample(col.sum(), replace=True).values
 
     for feature in X.columns:
+        _check_deadline(deadline)
         if feature in continuous_featnames:
             feature_data = X[feature]
             aug_data = X_aug[feature]
@@ -141,6 +157,7 @@ def spunge_augment(
             X_aug[feature] = pd.Series(aug_data, index=X_aug.index)
 
     for feature in category_featnames:
+        _check_deadline(deadline)
         # Properly restore categorical features to their original state
         if nan_category not in original_categories[feature]:
             # Need to convert to string temporarily to handle NaN values correctly
@@ -156,7 +173,7 @@ def spunge_augment(
 
 # TODO: Remove or fix, likely doesn't work anymore
 def munge_augment(
-    X, feature_metadata: FeatureMetadata, num_augmented_samples=10000, perturb_prob=0.5, s=1.0, **kwargs
+    X, feature_metadata: FeatureMetadata, num_augmented_samples=10000, perturb_prob=0.5, s=1.0, deadline=None, **kwargs
 ):
     """Uses MUNGE algorithm to generate synthetic datapoints for learning to mimic teacher model in distillation: https://www.cs.cornell.edu/~caruana/compression.kdd06.pdf
     Args:
@@ -191,6 +208,7 @@ def munge_augment(
     nn_dummy = None
     gc.collect()
 
+    _check_deadline(deadline)
     neighbor_finder = NearestNeighbors(n_neighbors=2)
     neighbor_finder.fit(X_vector)
     neigh_dist, neigh_ind = neighbor_finder.kneighbors(X_vector)
@@ -206,6 +224,7 @@ def munge_augment(
         20, f"MUNGE: Augmenting training data with {num_augmented_samples} synthetic samples for distillation..."
     )
     X = X.copy()
+    _check_deadline(deadline)
     X_aug = pd.concat([X.iloc[[0]].copy()] * num_augmented_samples)
     X_aug.reset_index(drop=True, inplace=True)
     continuous_types = ["float", "int"]
@@ -217,6 +236,7 @@ def munge_augment(
     category_featnames = feature_metadata.get_features(valid_raw_types=[R_CATEGORY])
     original_categories = {}
     for feature in category_featnames:
+        _check_deadline(deadline)
         original_categories[feature] = X[feature].cat.categories
 
     for col in continuous_featnames:
@@ -224,6 +244,7 @@ def munge_augment(
         X[col] = X[col].astype(float)
 
     for i in range(num_augmented_samples):
+        _check_deadline(deadline)
         og_ind = i % len(X)
         augdata_i = X.iloc[og_ind].copy()
         neighbor_i = X.iloc[neigh_ind[og_ind]].copy()
@@ -240,6 +261,7 @@ def munge_augment(
 
     # Properly restore categorical features to their original state
     for feature in category_featnames:
+        _check_deadline(deadline)
         X_aug[feature] = pd.Categorical(X_aug[feature], categories=original_categories[feature])
 
     return X_aug
