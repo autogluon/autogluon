@@ -245,7 +245,7 @@ def seasonal_naive_forecast(
         residuals = target[seasonal_period:] - target[:-seasonal_period]
 
         sigma = np.sqrt(np.nanmean(np.square(residuals)))
-        num_full_seasons = np.arange(1, prediction_length + 1) // seasonal_period
+        num_full_seasons = np.arange(prediction_length) // seasonal_period  # k = floor((h - 1) / m) in FPP3
         sigma_per_timestep = sigma * np.sqrt(num_full_seasons + 1)
     else:
         # Fall back to naive forecast
