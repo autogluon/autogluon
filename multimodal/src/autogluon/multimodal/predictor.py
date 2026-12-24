@@ -961,7 +961,7 @@ class MultiModalPredictor:
 
         Parameters
         ----------
-        verbosity : int, default = 2
+        verbosity : int, default = 0
             Verbosity levels range from 0 to 4 and control how much information is printed.
             verbosity = 0 for no output printing.
             TODO: Higher levels correspond to more detailed print statements
