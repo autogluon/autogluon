@@ -1014,6 +1014,7 @@ class BaggedEnsembleModel(AbstractModel):
         skip_oof: bool = False,
         X_pseudo: pd.DataFrame = None,
         y_pseudo: pd.Series = None,
+        sample_weight_pseudo: np.ndarray = None,
         **kwargs,
     ):
         if self.is_fit():
@@ -1036,6 +1037,8 @@ class BaggedEnsembleModel(AbstractModel):
             # Needs .astype(X.dtypes) because pd.concat will convert categorical features to int/float unexpectedly. Need to convert them back to original.
             X_fit = pd.concat([X, X_pseudo], axis=0, ignore_index=True).astype(X.dtypes)
             y_fit = pd.concat([y, y_pseudo], axis=0, ignore_index=True)
+            if sample_weight_pseudo is not None:
+                kwargs["sample_weight"] = np.concatenate([kwargs["sample_weight"], sample_weight_pseudo])
         else:
             X_fit = X
             y_fit = y

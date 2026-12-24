@@ -500,6 +500,20 @@ class AbstractTabularLearner(AbstractLearner):
                 f"Label column '{self.label}' is missing from training data. Training data columns: {list(X.columns)}"
             )
 
+    def validate_sample_weight_column(self, X: DataFrame, name: str = "training data"):
+        """Raises an error if the user-specified sample weight column of `X` is missing or contains invalid weights."""
+        if self.sample_weight not in X.columns:
+            raise KeyError(
+                f"sample_weight column '{self.sample_weight}' is missing from {name}. Columns in {name}: {list(X.columns)}"
+            )
+        weight_vals = X[self.sample_weight]
+        if weight_vals.isna().sum() > 0:
+            raise ValueError(f"Sample weights in column '{self.sample_weight}' cannot be nan")
+        if weight_vals.dtype.kind not in "biuf":
+            raise ValueError(f"Sample weights in column '{self.sample_weight}' must be numeric values")
+        if weight_vals.min() < 0:
+            raise ValueError(f"Sample weights in column '{self.sample_weight}' must be nonnegative")
+
     def _validate_sample_weight(self, X, X_val):
         if self.sample_weight is not None:
             if self.sample_weight in [AUTO_WEIGHT, BALANCE_WEIGHT]:
@@ -507,17 +521,7 @@ class AbstractTabularLearner(AbstractLearner):
                 if self.weight_evaluation:
                     prefix += " Warning: We do not recommend weight_evaluation=True with predefined sample weighting."
             else:
-                if self.sample_weight not in X.columns:
-                    raise KeyError(
-                        f"sample_weight column '{self.sample_weight}' is missing from training data. Training data columns: {list(X.columns)}"
-                    )
-                weight_vals = X[self.sample_weight]
-                if weight_vals.isna().sum() > 0:
-                    raise ValueError(f"Sample weights in column '{self.sample_weight}' cannot be nan")
-                if weight_vals.dtype.kind not in "biuf":
-                    raise ValueError(f"Sample weights in column '{self.sample_weight}' must be numeric values")
-                if weight_vals.min() < 0:
-                    raise ValueError(f"Sample weights in column '{self.sample_weight}' must be nonnegative")
+                self.validate_sample_weight_column(X)
                 if self.weight_evaluation and X_val is not None and self.sample_weight not in X_val.columns:
                     raise KeyError(
                         f"sample_weight column '{self.sample_weight}' cannot be missing from validation data if weight_evaluation=True"
