@@ -65,9 +65,15 @@ extras_require = {
         # Capped below the next minor release, which may change the API while tfc-t0 is pre-1.0.
         "tfc-t0[torch]>=0.6.0,<0.7",
     ],
+    "chakrats": [
+        # ChakraTS-OS-10M. Capped below 0.3: yhatmodels keeps its forecasting API unchanged through 0.2.x.
+        "yhatmodels>=0.1.4,<0.3",
+    ],
 }
 
+# ChakraTS-OS-10M's weights are non-commercial: installed for the tests only, not with `all`
 extras_require["all"] = extras_require["ray"] + extras_require["t0"]
+extras_require["tests"] += extras_require["chakrats"]
 
 install_requires = ag.get_dependency_version_ranges(install_requires)
 

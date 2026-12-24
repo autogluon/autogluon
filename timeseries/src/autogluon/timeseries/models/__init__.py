@@ -1,4 +1,5 @@
 from .autogluon_tabular import DirectTabularModel, PerStepTabularModel, RecursiveTabularModel
+from .chakrats import ChakraTSModel
 from .chronos import Chronos2Model, ChronosModel
 from .gluonts import (
     DeepARModel,
@@ -46,6 +47,7 @@ __all__ = [
     "DynamicOptimizedThetaModel",
     "ETSModel",
     "IMAPAModel",
+    "ChakraTSModel",
     "ChronosModel",
     "Chronos2Model",
     "ModelRegistry",

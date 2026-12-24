@@ -69,6 +69,7 @@ Note that some of the models' hyperparameters have names and default values that
    DirectTabularModel
    PerStepTabularModel
    RecursiveTabularModel
+   ChakraTSModel
    Chronos2Model
    ChronosModel
    T0Model
@@ -263,6 +264,13 @@ Tabular models convert time series forecasting into a tabular regression problem
 ## Pretrained models
 
 Deep learning models pretrained on large time series datasets, able to perform zero-shot forecasting.
+
+
+```{eval-rst}
+.. autoclass:: ChakraTSModel
+   :members: init
+
+```
 
 
 ```{eval-rst}
