@@ -460,8 +460,9 @@ class AbstractConformalizedStatsForecastModel(AbstractStatsForecastModel):
             nonconf_scores = np.abs(y - y[0])
             if len(y) > 1:
                 # discard the first residual (0 by definition)
-                nonconf_scores = np.full((h,), y[-1])
-                nonconf_scores[: (len(y) - 1)] = y[1:]
+                residuals = nonconf_scores[1:]
+                nonconf_scores = np.full((h,), residuals[-1])
+                nonconf_scores[: len(residuals)] = residuals
             return nonconf_scores.reshape(1, -1)
 
         test_length = min(len(y) - 1, h * self.max_num_conformalization_windows)
