@@ -1,5 +1,10 @@
 import shutil
 
+import numpy as np
+import pandas as pd
+import pytest
+
+from autogluon.core.models import AbstractModel
 from autogluon.tabular import TabularPredictor
 from autogluon.tabular.testing import FitHelper
 
@@ -79,6 +84,85 @@ def test_refit_full_train_data_extra_bag():
     predictor.predict(test_data, model=refit_model_name)
 
     shutil.rmtree(predictor.path, ignore_errors=True)
+
+
+class _RecordFitModel(AbstractModel):
+    """Keeps the data and the sample weights it is fit on, and predicts a constant."""
+
+    ag_key = "RECORD_FIT"
+    ag_name = "RecordFit"
+
+    def _fit(self, X, y, sample_weight=None, **kwargs):
+        self.fit_data = self.preprocess(X).assign(label=y)
+        self.fit_weight = sample_weight
+        self.model = "constant"
+
+    def _predict_proba(self, X, **kwargs):
+        return np.full(len(X), 0.5)
+
+    def _more_tags(self):
+        return {"can_refit_full": True}
+
+
+def _weighted_data() -> tuple[pd.DataFrame, pd.DataFrame]:
+    n = 60
+    data = pd.DataFrame({"row": np.arange(n) + 0.5, "label": [0, 0, 1] * (n // 3)})
+    # Integer weights in the training data and fractional weights in the extra data: the latter must not be truncated.
+    data["weight"] = data["row"].astype(int) % 4 + 1
+    train_data, extra_data = data.iloc[:40], data.iloc[40:].reset_index(drop=True)
+    return train_data, extra_data.assign(weight=(extra_data["row"] % 3 + 1) / 7)
+
+
+def _fit_weighted(path, train_data: pd.DataFrame, num_bag_folds: int, **init_args) -> TabularPredictor:
+    return TabularPredictor(label="label", path=str(path), verbosity=0, **init_args).fit(
+        train_data,
+        hyperparameters={_RecordFitModel: {}},
+        num_bag_folds=num_bag_folds,
+        ag_args_ensemble={"fold_fitting_strategy": "sequential_local"} if num_bag_folds else None,
+        fit_weighted_ensemble=False,
+        raise_on_model_failure=True,
+    )
+
+
+@pytest.mark.parametrize("extra", [True, False])
+@pytest.mark.parametrize("sample_weight", ["weight", "balance_weight"])
+@pytest.mark.parametrize("num_bag_folds", [0, 2])
+def test_refit_full_sample_weight(tmp_path, num_bag_folds, sample_weight, extra):
+    """Each row that a refit model is fit on, including the rows of `train_data_extra`, comes with its own weight."""
+    train_data, extra_data = _weighted_data()
+    if sample_weight == "balance_weight":
+        train_data, extra_data = train_data.drop(columns="weight"), extra_data.drop(columns="weight")
+    predictor = _fit_weighted(tmp_path, train_data, num_bag_folds, sample_weight=sample_weight)
+
+    (refit_name,) = predictor.refit_full(train_data_extra=extra_data if extra else None).values()
+
+    model = predictor._trainer.load_model(refit_name)
+    if num_bag_folds:
+        model = model.load_child(model.models[0])
+    expected = pd.concat([train_data, extra_data]) if extra else train_data
+    if sample_weight == "balance_weight":
+        # The class weights are those of the training data
+        class_weights = len(train_data) / (2 * train_data["label"].value_counts())
+        expected = expected.assign(weight=expected["label"].map(class_weights))
+
+    assert list(model.fit_data.columns) == ["row", "label"]
+    assert sorted(model.fit_data["row"]) == sorted(expected["row"])
+    expected = expected.set_index("row").loc[model.fit_data["row"]]
+    np.testing.assert_array_equal(model.fit_data["label"], expected["label"])
+    np.testing.assert_allclose(model.fit_weight, expected["weight"] / expected["weight"].mean())
+
+
+def test_refit_full_train_data_extra_invalid_sample_weight(tmp_path):
+    train_data, extra_data = _weighted_data()
+    predictor = _fit_weighted(tmp_path, train_data, num_bag_folds=0, sample_weight="weight")
+    for invalid_data, error, match in [
+        (extra_data.drop(columns="weight"), KeyError, "missing from train_data_extra"),
+        (extra_data.assign(weight=np.nan), ValueError, "cannot be nan"),
+        (extra_data.assign(weight="1"), ValueError, "must be numeric"),
+        (extra_data.assign(weight=-1), ValueError, "must be nonnegative"),
+    ]:
+        with pytest.raises(error, match=match):
+            predictor.refit_full(train_data_extra=invalid_data)
 
 
 def _fit_bagged_dummy_with_refit_full() -> TabularPredictor:

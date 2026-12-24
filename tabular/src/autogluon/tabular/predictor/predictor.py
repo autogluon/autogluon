@@ -61,6 +61,7 @@ from autogluon.core.pseudolabeling.pseudolabeling import filter_ensemble_pseudo,
 from autogluon.core.scheduler.scheduler_factory import scheduler_factory
 from autogluon.core.stacked_overfitting.utils import check_stacked_overfitting_from_leaderboard
 from autogluon.core.utils import (
+    extract_column,
     get_pred_from_proba_df,
     plot_performance_vs_trials,
     plot_summary_of_models,
@@ -4802,6 +4803,8 @@ class TabularPredictor:
         train_data_extra : pd.DataFrame, default = None
             If specified, will be used as additional rows of training data when refitting models.
             Requires label column. Will only be used for L1 models.
+            If `sample_weight` is the name of a column, `train_data_extra` must also contain that column.
+            If `sample_weight="balance_weight"`, the class weights computed during `fit` are used for the additional rows.
         num_cpus: int | str, default = "auto"
             The total amount of cpus you want AutoGluon predictor to use.
             Auto means AutoGluon will make the decision based on the total number of cpus available and the model requirement for best performance.
@@ -4854,7 +4857,9 @@ class TabularPredictor:
         if train_data_extra is not None:
             assert kwargs.get("X_pseudo", None) is None, "Cannot pass both train_data_extra and X_pseudo arguments"
             assert kwargs.get("y_pseudo", None) is None, "Cannot pass both train_data_extra and y_pseudo arguments"
-            X_pseudo, y_pseudo, _ = self._sanitize_pseudo_data(pseudo_data=train_data_extra, name="train_data_extra")
+            X_pseudo, y_pseudo, _ = self._sanitize_pseudo_data(
+                pseudo_data=train_data_extra, name="train_data_extra", support_sample_weight=True
+            )
             kwargs["X_pseudo"] = X_pseudo
             kwargs["y_pseudo"] = y_pseudo
         refit_full_dict = self._learner.refit_ensemble_full(
@@ -7271,16 +7276,20 @@ class TabularPredictor:
             _validate_hyperparameters_util(params=hyperparameters)
 
     def _sanitize_pseudo_data(
-        self, pseudo_data: pd.DataFrame, name="pseudo_data"
+        self, pseudo_data: pd.DataFrame, name="pseudo_data", support_sample_weight: bool = False
     ) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
         assert isinstance(pseudo_data, pd.DataFrame)
         if self.label not in pseudo_data.columns:
             raise ValueError(f"'{name}' does not contain the labeled column.")
 
         if self.sample_weight is not None:
-            raise ValueError(f"Applying 'sample_weight' with {name} is not supported.")
+            if not support_sample_weight:
+                raise ValueError(f"Applying 'sample_weight' with {name} is not supported.")
+            if self.sample_weight != BALANCE_WEIGHT:
+                self._learner.validate_sample_weight_column(pseudo_data, name=name)
 
         X_pseudo = pseudo_data.drop(columns=[self.label])
+        X_pseudo, w_pseudo = extract_column(X_pseudo, self.sample_weight)
         y_pseudo_og = pseudo_data[self.label]
         X_pseudo = self._learner.transform_features(X_pseudo)
         y_pseudo = self._learner.label_cleaner.transform(y_pseudo_og)
@@ -7289,6 +7298,9 @@ class TabularPredictor:
             raise Exception(
                 f"NaN was found in the label column for {name}.Please ensure no NaN values in target column"
             )
+        # Same as for the training data: the weights are bundled with the features until the trainer extracts them.
+        X_pseudo = self._learner.bundle_weights(X_pseudo, w_pseudo, name, is_train=True)
+        X_pseudo = self._learner.set_predefined_weights(X_pseudo, y_pseudo)
         return X_pseudo, y_pseudo, y_pseudo_og
 
     def _assert_is_fit(self, message_suffix: str = None):
