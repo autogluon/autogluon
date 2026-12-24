@@ -62,14 +62,14 @@ def test_confusion_matrix_with_valid_inputs_with_lesser_number_of_labels_and_wit
     assert np.array_equal(expected_output, observed_output)
 
 
-def test_confusion_matrix_with_unequal_samples():
-    # Given
-    input_solution = ["cat", "ant", "cat"]
-    input_prediction = ["ant", "ant", "cat", "cat", "ant", "cat"]
+@pytest.mark.parametrize(
+    "input_solution, input_prediction",
+    [(["cat", "ant", "cat"], ["ant", "ant", "cat", "cat", "ant", "cat"]), ([], ["cat"]), (["cat"], [])],
+)
+def test_confusion_matrix_with_unequal_samples(input_solution, input_prediction):
 
-    # When-Then
     with pytest.raises(ValueError):
-        observed_output = confusion_matrix(input_solution, input_prediction)
+        confusion_matrix(input_solution, input_prediction)
 
 
 def test_confusion_matrix_with_multioutput_samples():
@@ -115,7 +115,8 @@ def test_confusion_matrix_with_invalid_weights():
         observed_output = confusion_matrix(input_solution, input_prediction, labels=labels)
 
 
-def test_confusion_matrix_with_empty_inputs():
+@pytest.mark.parametrize("output_format", ["numpy_array", "python_list", "pandas_dataframe"])
+def test_confusion_matrix_with_empty_inputs(output_format):
     # Given
     input_solution = []
     input_prediction = []
@@ -123,9 +124,12 @@ def test_confusion_matrix_with_empty_inputs():
     expected_output = np.array([[0, 0], [0, 0]])
 
     # When
-    observed_output = confusion_matrix(input_solution, input_prediction, labels=labels)
+    observed_output = confusion_matrix(input_solution, input_prediction, labels=labels, output_format=output_format)
 
-    # Then
+    if output_format == "python_list":
+        assert isinstance(observed_output, list)
+    elif output_format == "pandas_dataframe":
+        assert list(observed_output.columns) == list(observed_output.index) == labels
     assert np.array_equal(expected_output, observed_output)
 
 

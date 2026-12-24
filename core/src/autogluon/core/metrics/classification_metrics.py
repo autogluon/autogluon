@@ -304,10 +304,8 @@ def confusion_matrix(solution, prediction, labels=None, weights=None, normalize=
     """
     solution = np.asarray(solution)
     prediction = np.asarray(prediction)
-    # sklearn >=1.8 `_check_targets` raises on empty inputs; that case returns a
-    # zeros matrix below, so only validate the target type for non-empty inputs.
-    empty_input = solution.size == 0 or prediction.size == 0
-    if not empty_input:
+    # sklearn >=1.8 rejects empty inputs in _check_targets.
+    if solution.size and prediction.size:
         y_type, solution, prediction = _check_targets_compat(solution, prediction)
         # Only binary and multiclass data is supported
         if y_type not in ("binary", "multiclass"):
@@ -337,17 +335,14 @@ def confusion_matrix(solution, prediction, labels=None, weights=None, normalize=
     elif (np.unique(labels)).size != n_labels:
         raise ValueError("Labels cannot have duplicates")
 
-    if empty_input:
-        return np.zeros((n_labels, n_labels), dtype=int)
-
     label_to_index = {y: x for x, y in enumerate(labels)}
 
     check_consistent_length(solution, prediction, weights)
 
     # Invalidate indexes with target labels outside the accepted set of labels
     valid_indexes = np.logical_and(np.isin(solution, labels), np.isin(prediction, labels))
-    solution = np.array([label_to_index.get(i) for i in solution[valid_indexes]])
-    prediction = np.array([label_to_index.get(i) for i in prediction[valid_indexes]])
+    solution = np.array([label_to_index.get(i) for i in solution[valid_indexes]], dtype=int)
+    prediction = np.array([label_to_index.get(i) for i in prediction[valid_indexes]], dtype=int)
     weights = weights[valid_indexes]
     # For high precision
     matrix_dtype = np.int64 if weights.dtype.kind in {"i", "u", "b"} else np.float64
