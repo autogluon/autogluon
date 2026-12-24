@@ -27,7 +27,7 @@ def pinball_loss(target_value, quantile_values, quantile_levels, sample_weight=N
         )
 
     # pinball loss
-    error_values = target_value - quantile_values
+    error_values = np.subtract(target_value, quantile_values, dtype=float)
     loss_values = np.maximum(quantile_levels * error_values, (quantile_levels - 1) * error_values)
 
     # return mean over all samples (sample weighted) and quantile levels

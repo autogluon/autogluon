@@ -81,3 +81,10 @@ def test_multiple_predictions_with_weights():
 
     # Then
     assert np.isclose(expected_output, observed_output)
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.float32])
+def test_pinball_loss_for_over_and_under_predictions(dtype):
+    targets = np.array([0, 200], dtype=dtype)
+    predictions = np.array([[200], [0]], dtype=dtype)
+    assert pinball_loss(targets, predictions, [0.25]) == pytest.approx(100)
