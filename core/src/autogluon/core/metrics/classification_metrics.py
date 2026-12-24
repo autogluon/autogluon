@@ -7,7 +7,7 @@ import sklearn
 from packaging.version import parse as parse_version
 from scipy.sparse import coo_matrix
 from sklearn.metrics import cohen_kappa_score
-from sklearn.utils import check_consistent_length
+from sklearn.utils import check_consistent_length, column_or_1d
 from sklearn.utils.multiclass import unique_labels
 
 try:
@@ -310,6 +310,9 @@ def confusion_matrix(solution, prediction, labels=None, weights=None, normalize=
         # Only binary and multiclass data is supported
         if y_type not in ("binary", "multiclass"):
             raise ValueError(f"{y_type} dataset is not currently supported")
+    else:
+        solution = column_or_1d(solution)
+        prediction = column_or_1d(prediction)
 
     if labels is None:
         labels = unique_labels(solution, prediction)

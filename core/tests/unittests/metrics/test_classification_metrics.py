@@ -116,15 +116,14 @@ def test_confusion_matrix_with_invalid_weights():
 
 
 @pytest.mark.parametrize("output_format", ["numpy_array", "python_list", "pandas_dataframe"])
-def test_confusion_matrix_with_empty_inputs(output_format):
+@pytest.mark.parametrize("empty", [[], np.empty((0, 1))])
+def test_confusion_matrix_with_empty_inputs(output_format, empty):
     # Given
-    input_solution = []
-    input_prediction = []
     labels = ["bird", "cat"]
     expected_output = np.array([[0, 0], [0, 0]])
 
     # When
-    observed_output = confusion_matrix(input_solution, input_prediction, labels=labels, output_format=output_format)
+    observed_output = confusion_matrix(empty, empty, labels=labels, output_format=output_format)
 
     if output_format == "python_list":
         assert isinstance(observed_output, list)
