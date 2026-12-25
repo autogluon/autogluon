@@ -116,7 +116,7 @@ class StackerEnsembleModel(BaggedEnsembleModel):
                     max_base_models=self.params["max_base_models"],
                 )
 
-        for model_name, model in self.base_models_dict.items():
+        for model_name in list(self.base_models_dict.keys()):
             if model_name not in self.base_model_names:
                 self.base_models_dict.pop(model_name)
 
