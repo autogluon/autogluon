@@ -96,14 +96,16 @@ class SimpleGluonTSDataset(GluonTSDataset):
                 ts[FieldName.PAST_FEAT_DYNAMIC_REAL] = self.past_feat_dynamic_real[start_idx:end_idx].T
 
             # Dynamic features that may extend into the future
+            rows = slice(start_idx, end_idx)
             if self.includes_future:
                 assert self.prediction_length is not None, (
                     "Prediction length must be provided if includes_future is True"
                 )
-                start_idx = start_idx + j * self.prediction_length
-                end_idx = end_idx + (j + 1) * self.prediction_length
+                # Future rows of all items are stored after the past rows of all items
+                future_start_idx = self.indptr[-1] + j * self.prediction_length
+                rows = np.r_[rows, future_start_idx : future_start_idx + self.prediction_length]
             if self.feat_dynamic_cat is not None:
-                ts[FieldName.FEAT_DYNAMIC_CAT] = self.feat_dynamic_cat[start_idx:end_idx].T
+                ts[FieldName.FEAT_DYNAMIC_CAT] = self.feat_dynamic_cat[rows].T
             if self.feat_dynamic_real is not None:
-                ts[FieldName.FEAT_DYNAMIC_REAL] = self.feat_dynamic_real[start_idx:end_idx].T
+                ts[FieldName.FEAT_DYNAMIC_REAL] = self.feat_dynamic_real[rows].T
             yield ts
