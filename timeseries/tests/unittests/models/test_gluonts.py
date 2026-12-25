@@ -183,7 +183,7 @@ def test_when_known_covariates_present_then_model_attributes_set_correctly(
     assert model.num_feat_dynamic_real > 0
 
 
-def test_when_known_covariates_present_for_predict_then_covariates_have_correct_shape(
+def test_when_known_covariates_present_for_predict_then_covariates_have_correct_shape_and_values(
     gluonts_model_with_known_covariates_class, df_with_covariates
 ):
     df, covariate_metadata = df_with_covariates
@@ -195,9 +195,13 @@ def test_when_known_covariates_present_for_predict_then_covariates_have_correct_
         covariate_metadata=covariate_metadata, freq=df.freq, prediction_length=prediction_length
     )
     model.fit(train_data=past_data)
-    for ts in model._to_gluonts_dataset(past_data, known_covariates=known_covariates):
+    predict_dataset = model._to_gluonts_dataset(past_data, known_covariates=known_covariates)
+    for ts, full_ts in zip(predict_dataset, model._to_gluonts_dataset(df)):
+        # Past and future covariates of each item must match the covariates of the full time series
+        np.testing.assert_array_equal(ts["feat_dynamic_real"], full_ts["feat_dynamic_real"])
         expected_length = len(ts["target"]) + prediction_length
         if model.supports_cat_covariates:
+            np.testing.assert_array_equal(ts["feat_dynamic_cat"], full_ts["feat_dynamic_cat"])
             assert ts["feat_dynamic_cat"].shape == (len(covariate_metadata.known_covariates_cat), expected_length)
             assert ts["feat_dynamic_real"].shape == (len(covariate_metadata.known_covariates_real), expected_length)
         else:
