@@ -15,6 +15,7 @@ from ..._internal.config.enums import Task
 
 class NoneTransformer(BaseEstimator, TransformerMixin):
     def fit(self, X, y=None):
+        self.is_fitted_ = True
         return self
 
     def transform(self, X):
