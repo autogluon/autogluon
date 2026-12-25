@@ -394,7 +394,8 @@ def _assert_imperfect_score_generic(scorer: Scorer, y_true, y_pred, abs_tol: flo
 
 
 @pytest.mark.parametrize("sample_weight", [None, np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.3])])
-def test_rmse_with_sklearn(sample_weight):
+@pytest.mark.parametrize("column_true,column_pred", [(False, False), (True, False), (False, True), (True, True)])
+def test_rmse_with_sklearn(sample_weight, column_true, column_pred):
     """
     Ensure
     (1) Without sample_weight, AutoGluon's custom rmse produces the same result as sklearn's rmse
@@ -402,14 +403,22 @@ def test_rmse_with_sklearn(sample_weight):
     """
     y_true = np.array([0, 0, 1, 1, 1, 1, 0])
     y_pred = np.array([0.13, 0.09, 0.78, 0.43, 0.8, 0.91, 0.32])
+    if column_true:
+        y_true = y_true[:, None]
+    if column_pred:
+        y_pred = y_pred[:, None]
     expected_rmse = sklearn.metrics.root_mean_squared_error(y_true, y_pred, sample_weight=sample_weight)
 
-    kwargs = {"y_true": y_true, "y_pred": y_pred}
-    if sample_weight is not None:
-        kwargs["sample_weight"] = sample_weight
-    computed_rmse = rmse_func(**kwargs)
+    scorer = get_metric("rmse", problem_type=REGRESSION)
+    computed_rmse = scorer.error(y_true, y_pred, sample_weight=sample_weight)
 
     assert np.isclose(computed_rmse, expected_rmse)
+
+
+def test_rmse_rejects_mismatched_sample_counts():
+    scorer = get_metric("rmse", problem_type=REGRESSION)
+    with pytest.raises(ValueError):
+        scorer.error([1.0], [1.0, 1.0])
 
 
 @pytest.mark.parametrize("y_true_type", [np.asarray, pd.Series])
