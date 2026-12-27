@@ -10,7 +10,13 @@ from autogluon.timeseries.utils.datetime import norm_freq_str
 
 
 class SimpleGluonTSDataset(GluonTSDataset):
-    """Wrapper for TimeSeriesDataFrame that is compatible with the GluonTS Dataset API."""
+    """Wrapper for TimeSeriesDataFrame that is compatible with the GluonTS Dataset API.
+
+    Dynamic features have one row per row of ``target_df``, in the same order. If ``includes_future=True``,
+    ``feat_dynamic_cat`` and ``feat_dynamic_real`` additionally contain ``prediction_length`` future rows per item,
+    appended after the past rows of all items in item order: ``[past of all items, future of item 0, future of
+    item 1, ...]``.
+    """
 
     def __init__(
         self,
