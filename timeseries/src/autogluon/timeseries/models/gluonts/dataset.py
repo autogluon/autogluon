@@ -10,7 +10,13 @@ from autogluon.timeseries.utils.datetime import norm_freq_str
 
 
 class SimpleGluonTSDataset(GluonTSDataset):
-    """Wrapper for TimeSeriesDataFrame that is compatible with the GluonTS Dataset API."""
+    """Wrapper for TimeSeriesDataFrame that is compatible with the GluonTS Dataset API.
+
+    Dynamic features have one row per row of ``target_df``, in the same order. If ``includes_future=True``,
+    ``feat_dynamic_cat`` and ``feat_dynamic_real`` additionally contain ``prediction_length`` future rows per item,
+    appended after the past rows of all items in item order: ``[past of all items, future of item 0, future of
+    item 1, ...]``.
+    """
 
     def __init__(
         self,
@@ -96,14 +102,16 @@ class SimpleGluonTSDataset(GluonTSDataset):
                 ts[FieldName.PAST_FEAT_DYNAMIC_REAL] = self.past_feat_dynamic_real[start_idx:end_idx].T
 
             # Dynamic features that may extend into the future
+            rows = slice(start_idx, end_idx)
             if self.includes_future:
                 assert self.prediction_length is not None, (
                     "Prediction length must be provided if includes_future is True"
                 )
-                start_idx = start_idx + j * self.prediction_length
-                end_idx = end_idx + (j + 1) * self.prediction_length
+                # Future rows of all items are stored after the past rows of all items
+                future_start_idx = self.indptr[-1] + j * self.prediction_length
+                rows = np.r_[rows, future_start_idx : future_start_idx + self.prediction_length]
             if self.feat_dynamic_cat is not None:
-                ts[FieldName.FEAT_DYNAMIC_CAT] = self.feat_dynamic_cat[start_idx:end_idx].T
+                ts[FieldName.FEAT_DYNAMIC_CAT] = self.feat_dynamic_cat[rows].T
             if self.feat_dynamic_real is not None:
-                ts[FieldName.FEAT_DYNAMIC_REAL] = self.feat_dynamic_real[start_idx:end_idx].T
+                ts[FieldName.FEAT_DYNAMIC_REAL] = self.feat_dynamic_real[rows].T
             yield ts
