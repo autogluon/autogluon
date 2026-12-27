@@ -283,6 +283,25 @@ def test_oof_target_encoding_unseen_and_nan_categories():
     assert val_unseen == pytest.approx(val_nan)
 
 
+@pytest.mark.parametrize(
+    "target_type, labels, expected",
+    [
+        ("regression", [100, 1, 3], [2.0]),
+        ("binary", [0, 1] * 3, [0.5]),
+        ("multiclass", [0, 1, 2] * 3, [1 / 3] * 3),
+    ],
+)
+def test_sparse_category_does_not_leak_held_out_targets(target_type, labels, expected):
+    # Only row 0 has a category. Its training fold contains targets 1 and 3 for regression,
+    # or two rows per class for stratified classification.
+    X = pd.DataFrame({"sparse": ["a"] + [None] * (len(labels) - 1)})
+    gen = OOFTargetEncodingFeatureGenerator(target_type=target_type, n_splits=3)
+
+    encoded = gen.fit_transform(X, y=pd.Series(labels))
+
+    np.testing.assert_allclose(encoded.iloc[0], expected)
+
+
 def test_oof_target_encoding_estimate_no_of_new_features(data_helper):
     # Given
     X = data_helper.generate_multi_feature_standard()  # has "obj" (object) and "cat" (category)
@@ -340,6 +359,7 @@ def test_oof_target_encoding_all_nan_categorical_does_not_warn_empty_slice():
 
     # All-NaN column -> no categories -> NaN global mean (degenerate but valid, no crash/warning).
     assert np.isnan(gen.encodings_["all_nan_cat"]["global_mean"]).all()
+    assert gen.train_encoded_["all_nan_cat__te"].isna().all()
     assert gen.encodings_["all_nan_cat"]["enc_matrix"].shape[0] == 0
     # The real categorical still gets a finite global mean.
     assert np.isfinite(gen.encodings_["real_cat"]["global_mean"]).all()

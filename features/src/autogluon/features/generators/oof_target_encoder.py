@@ -250,8 +250,9 @@ class OOFTargetEncodingFeatureGenerator(AbstractFeatureGenerator):
                 Y_tr = Y[tr_mask_valid]
 
                 if codes_tr.size == 0:
-                    # Degenerate case: no training rows for this fold
-                    oof[val_idx, :] = global_mean[None, :]
+                    # All observed categories are in the held-out fold, so global_mean would leak
+                    # its targets. Average training targets only, keeping fully missing columns NaN.
+                    oof[val_idx, :] = Y[tr_idx].mean(axis=0) if n_cat else np.nan
                     continue
 
                 # Per-category sums & counts on the *training* portion
