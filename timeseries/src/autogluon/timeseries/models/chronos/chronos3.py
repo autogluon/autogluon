@@ -11,6 +11,8 @@ from autogluon.timeseries.utils.warning_filters import warning_filter
 
 logger = logging.getLogger(__name__)
 
+MODEL_ALIASES = {size: f"amazon/chronos-3-{size}" for size in ["tiny", "mini", "small", "base", "large"]}
+
 
 class Chronos3Model(AbstractTimeSeriesModel):
     """Chronos-3 pretrained time series forecasting model, which provides strong zero-shot forecasting capability
@@ -27,9 +29,11 @@ class Chronos3Model(AbstractTimeSeriesModel):
 
     Other Parameters
     ----------------
-    model_path : str, default = "amazon/chronos-3-small"
+    model_path : str, default = "small"
         Model path used for the model, i.e., a Hugging Face transformers ``name_or_path``. Can be a
-        compatible model name on Hugging Face Hub or a local path to a model directory.
+        compatible model name on Hugging Face Hub or a local path to a model directory. The model sizes
+        ``"tiny"``, ``"mini"``, ``"small"``, ``"base"`` and ``"large"`` can be used as aliases for the
+        corresponding ``amazon/chronos-3-*`` models.
     batch_size : int, default = 128
         Number of series per forward pass during inference, counting each target and covariate as one series.
     device : str, default = None
@@ -92,6 +96,11 @@ class Chronos3Model(AbstractTimeSeriesModel):
         )
         self._model_pipeline = None
 
+    @property
+    def model_path(self) -> str:
+        model_path = self.get_hyperparameter("model_path")
+        return MODEL_ALIASES.get(model_path, model_path)
+
     def save(self, path: str | None = None, verbose: bool = True) -> str:
         pipeline = self._model_pipeline
         self._model_pipeline = None
@@ -124,7 +133,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
 
     def _get_default_hyperparameters(self) -> dict:
         return {
-            "model_path": "amazon/chronos-3-small",
+            "model_path": "small",
             "batch_size": 128,
             "device": None,
             "cross_learning": True,
@@ -207,7 +216,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
             from chronos.chronos3.pipeline import Chronos3Pipeline
 
             pipeline = Chronos3Pipeline.from_pretrained(
-                self.get_hyperparameter("model_path"),
+                self.model_path,
                 device_map=device,
                 revision=self.get_hyperparameter("revision"),
             )
@@ -231,7 +240,7 @@ class Chronos3Model(AbstractTimeSeriesModel):
         path = Path(path)
         # load the weights in the dtype of the checkpoint, since on CPU `from_pretrained` upcasts them to float32
         Chronos3Pipeline.from_pretrained(
-            self.get_hyperparameter("model_path"),
+            self.model_path,
             revision=self.get_hyperparameter("revision"),
             dtype="auto",
         ).save_pretrained(path)

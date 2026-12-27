@@ -66,3 +66,15 @@ def test_when_fine_tune_requested_then_fit_raises(tmp_path):
     )
     with pytest.raises(ValueError, match="does not support fine-tuning"):
         model.fit(DUMMY_TS_DATAFRAME)
+
+
+@pytest.mark.parametrize(
+    "model_path, expected_model_path",
+    [("tiny", "amazon/chronos-3-tiny"), ("large", "amazon/chronos-3-large"), ("./my_model", "./my_model")],
+)
+def test_when_model_size_alias_provided_then_pipeline_loaded_from_full_path(model_path, expected_model_path):
+    model = Chronos3Model(hyperparameters={"model_path": model_path})
+    with mock.patch("chronos.chronos3.pipeline.Chronos3Pipeline.from_pretrained") as mock_from_pretrained:
+        model.load_model_pipeline()
+
+    assert mock_from_pretrained.call_args.args[0] == expected_model_path
