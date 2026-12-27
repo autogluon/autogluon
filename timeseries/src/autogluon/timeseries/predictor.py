@@ -508,14 +508,15 @@ class TimeSeriesPredictor:
             - ``"high_quality"``: A mix of multiple DL, ML and statistical forecasting models available in AutoGluon that offers the best forecast accuracy. Much more accurate than ``medium_quality``, but takes longer to train.
             - ``"best_quality"``: Same models as in ``"high_quality"``, but performs validation with multiple backtests. Usually better than ``high_quality``, but takes even longer to train.
 
-            Available presets with the `Chronos-2 and Chronos-Bolt <https://github.com/amazon-science/chronos-forecasting>`_ models:
+            Available presets with the `Chronos-3, Chronos-2 and Chronos-Bolt <https://github.com/amazon-science/chronos-forecasting>`_ models:
 
+            - ``"chronos3_{model_size}"``: where model size is one of ``tiny,mini,small,base,large``. Uses the `Chronos-3 <https://huggingface.co/amazon/chronos-3-base>`_ pretrained model of the given size for zero-shot forecasting.
             - ``"chronos2"``: `Chronos-2 <https://huggingface.co/amazon/chronos-2>`_ base model for zero-shot forecasting.
             - ``"chronos2_small"``: Smaller Chronos-2 model for faster zero-shot forecasting with lower memory footprint.
             - ``"chronos2_ensemble"``: Ensemble combining zero-shot Chronos-2 base model with fine-tuned Chronos-2 small model for improved accuracy.
             - ``"bolt_{model_size}"``: where model size is one of ``tiny,mini,small,base``. Uses the Chronos-Bolt pretrained model for zero-shot forecasting.
 
-            See the documentation for ``Chronos2`` and ``Chronos`` models in :ref:`Forecasting Time Series - Model Zoo <forecasting_model_zoo>`
+            See the documentation for ``Chronos3``, ``Chronos2`` and ``Chronos`` models in :ref:`Forecasting Time Series - Model Zoo <forecasting_model_zoo>`
             or see `Hugging Face <https://huggingface.co/collections/amazon/chronos-models-65f1791d630a8d57cb718444>`_ for more information.
 
             Exact definitions of all presets can be found in the source code
@@ -1638,7 +1639,7 @@ class TimeSeriesPredictor:
         outside of AutoGluon, e.g., for deployment or for sharing it with others.
 
         The exported checkpoint is written in the format defined by the library that implements the model. For
-        example, ``Chronos`` and ``Chronos2`` models are exported as Hugging Face checkpoints:
+        example, ``Chronos``, ``Chronos2`` and ``Chronos3`` models are exported as Hugging Face checkpoints:
 
         .. code-block:: python
 

@@ -1,5 +1,5 @@
 from .autogluon_tabular import DirectTabularModel, PerStepTabularModel, RecursiveTabularModel
-from .chronos import Chronos2Model, ChronosModel
+from .chronos import Chronos2Model, Chronos3Model, ChronosModel
 from .gluonts import (
     DeepARModel,
     DLinearModel,
@@ -48,6 +48,7 @@ __all__ = [
     "IMAPAModel",
     "ChronosModel",
     "Chronos2Model",
+    "Chronos3Model",
     "ModelRegistry",
     "NPTSModel",
     "NaiveModel",

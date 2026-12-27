@@ -91,6 +91,7 @@ MLFORECAST_MODELS = [DirectTabularModel, RecursiveTabularModel]
 PER_STEP_TABULAR_MODELS = [PerStepTabularModel]
 
 CHRONOS2_MODEL_PATH = "autogluon/chronos-2-small"
+CHRONOS3_MODEL_PATH = "amazon/chronos-3-tiny"
 CHRONOS_BOLT_MODEL_PATH = "autogluon/chronos-bolt-tiny"
 CHRONOS_CLASSIC_MODEL_PATH = "autogluon/chronos-t5-tiny"
 TOTO2_MODEL_PATH = "Datadog/Toto-2.0-4m"
