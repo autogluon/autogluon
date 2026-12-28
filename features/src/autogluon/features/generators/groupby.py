@@ -160,16 +160,11 @@ class GroupByFeatureGenerator(AbstractFeatureGenerator):
         return bool(self.drop_basic_groupby_when_relative and self._relative_enabled() and self.relative_to_aggs)
 
     def _features_per_pair(self):
-        """
-        IMPORTANT: kept identical to your original implementation for pair selection / budgeting.
-        (Yes, this means pct_rank is NOT counted when drop_basic=True, matching your current behavior.)
-        """
+        """Count the output columns for one categorical and numeric feature pair."""
         group_aggs, rowwise_aggs = self._split_aggs()
 
-        base = 0
-        if not self._drop_basic():
-            base += len(group_aggs)
-            base += int("pct_rank" in rowwise_aggs)
+        base = 0 if self._drop_basic() else len(group_aggs)
+        base += int("pct_rank" in rowwise_aggs)
 
         rel = 0
         if self._relative_enabled():
