@@ -3,8 +3,10 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import time
 from collections.abc import Iterable
+from numbers import Real
 from typing import List
 
 import numpy as np
@@ -31,6 +33,8 @@ from ..trainer.group_views import GROUP_KEY_COLUMN, GROUP_ORDER_COLUMN, group_co
 
 logger = logging.getLogger(__name__)
 
+CLASS_WEIGHT_COLUMN = "__ag_class_weight__"
+
 
 # TODO: - Semi-supervised learning
 # TODO: - Minimize memory usage of DataFrames (convert int64 -> uint8 when possible etc.)
@@ -51,7 +55,7 @@ class AbstractTabularLearner(AbstractLearner):
         cache_data: bool = True,
         is_trainer_present: bool = False,
         random_state: int = 0,
-        sample_weight: str | None = None,
+        sample_weight: str | dict | None = None,
         weight_evaluation: bool = False,
         groups: str | None = None,
         save_to_disk: bool = True,
@@ -100,6 +104,11 @@ class AbstractTabularLearner(AbstractLearner):
         self._pre_X_rows = None
         self._post_X_rows = None
         self._positive_class = positive_class
+        # The trainer always receives a column name. Class weights use the original labels as keys.
+        self._class_weight_map: dict | None = None
+        if isinstance(sample_weight, dict):
+            self._class_weight_map = self._parse_class_weight(sample_weight)
+            sample_weight = CLASS_WEIGHT_COLUMN
         self.sample_weight = sample_weight
         self.weight_evaluation = weight_evaluation
         self.groups = groups
@@ -111,10 +120,10 @@ class AbstractTabularLearner(AbstractLearner):
         self._group_order_on: list[str] | None = None
         if sample_weight is not None and not isinstance(sample_weight, str):
             raise ValueError(
-                "sample_weight must be a string indicating the name of the column that contains sample weights. If you have a vector of sample weights, first add these as an extra column to your data."
+                "sample_weight must be a string indicating the name of the column that contains sample weights, or a dict mapping class labels to weights. If you have a vector of sample weights, first add these as an extra column to your data."
             )
         if weight_evaluation and sample_weight is None:
-            raise ValueError("Must specify sample_weight column if you specify weight_evaluation=True")
+            raise ValueError("Must specify sample_weight if you specify weight_evaluation=True")
         if groups is not None and not isinstance(groups, str):
             raise ValueError(
                 "groups must be a string indicating the name of the column that contains the split groups. If you have a vector of split groups, first add these as an extra column to your data."
@@ -500,9 +509,68 @@ class AbstractTabularLearner(AbstractLearner):
                 f"Label column '{self.label}' is missing from training data. Training data columns: {list(X.columns)}"
             )
 
+    @staticmethod
+    def _parse_class_weight(class_weight: dict) -> dict:
+        """Validate the values of a `sample_weight` dict and return a copy of it with float weights."""
+        if not class_weight:
+            raise ValueError("sample_weight cannot be an empty dict. Specify the weight of at least one class.")
+        parsed = {}
+        for label, weight in class_weight.items():
+            if isinstance(weight, bool) or not isinstance(weight, Real) or not math.isfinite(weight) or weight < 0:
+                raise ValueError(
+                    "Class weights in sample_weight must be finite nonnegative numbers, "
+                    f"but the weight of class {label!r} is {weight!r}."
+                )
+            parsed[label] = float(weight)
+        return parsed
+
+    def validate_class_weight(self, X: DataFrame, problem_type: str):
+        """Check labels before dynamic stacking fits on subsets that may omit a class."""
+        if self._class_weight_map is None:
+            return
+        if problem_type not in [BINARY, MULTICLASS]:
+            raise ValueError(
+                f"sample_weight can only be a dict of class weights for problem types {[BINARY, MULTICLASS]}, "
+                f"but problem_type='{problem_type}'."
+            )
+        self.validate_label(X=X)
+        if CLASS_WEIGHT_COLUMN in X.columns:
+            raise ValueError(
+                f"Column name '{CLASS_WEIGHT_COLUMN}' is reserved when sample_weight is a dict of class weights. "
+                f"Please rename the column and try again."
+            )
+        classes = set(X[self.label].unique())
+        unknown = [label for label in self._class_weight_map if label not in classes]
+        if unknown:
+            raise ValueError(
+                f"sample_weight contains classes that are not in the training data: {unknown}. "
+                "Use the original label values as keys."
+            )
+
+    def _get_class_sample_weight(self, y: Series | np.ndarray, *, require_positive: bool = True) -> Series:
+        """Look up each distinct original label once, preserving row order and the index of categorical labels."""
+        assert self._class_weight_map is not None
+        codes, classes = pd.factorize(y, use_na_sentinel=False)
+        weights = np.array([self._class_weight_map.get(label, 1.0) for label in classes], dtype=np.float64)
+        if require_positive and len(weights) and not weights.any():
+            raise ValueError(
+                "sample_weight gives every row a weight of 0. At least one class present must have a positive weight."
+            )
+        return Series(weights[codes], index=y.index if isinstance(y, Series) else None)
+
+    def _extract_weights(
+        self, X: DataFrame, y: Series | None, *, require_positive: bool = True
+    ) -> tuple[DataFrame, Series | None]:
+        """Separate row weights from features, deriving them from the original labels for class weighting."""
+        if self._class_weight_map is None:
+            return extract_column(X, self.sample_weight)
+        return X, None if y is None else self._get_class_sample_weight(y, require_positive=require_positive)
+
     def _validate_sample_weight(self, X, X_val):
         if self.sample_weight is not None:
-            if self.sample_weight in [AUTO_WEIGHT, BALANCE_WEIGHT]:
+            if self._class_weight_map is not None:
+                prefix = "Using sample weights derived from class labels."
+            elif self.sample_weight in [AUTO_WEIGHT, BALANCE_WEIGHT]:
                 prefix = f"Using predefined sample weighting strategy: {self.sample_weight}."
                 if self.weight_evaluation:
                     prefix += " Warning: We do not recommend weight_evaluation=True with predefined sample weighting."
@@ -525,7 +593,9 @@ class AbstractTabularLearner(AbstractLearner):
                 prefix = (
                     f"Values in column '{self.sample_weight}' used as sample weights instead of predictive features."
                 )
-            if self.weight_evaluation:
+            if self.weight_evaluation and self._class_weight_map is not None:
+                suffix = " Evaluation will report weighted metrics."
+            elif self.weight_evaluation:
                 suffix = " Evaluation will report weighted metrics, so ensure same column exists in test data."
             else:
                 suffix = " Evaluation metrics will ignore sample weights, specify weight_evaluation=True to instead report weighted metrics."
@@ -614,7 +684,7 @@ class AbstractTabularLearner(AbstractLearner):
         self._validate_class_labels(y)
         weights = None
         if self.weight_evaluation:
-            X, weights = extract_column(X, self.sample_weight)
+            X, weights = self._extract_weights(X, y)
         if self.eval_metric.needs_pred or self.eval_metric.needs_quantile:
             y_pred_proba = None
             y_pred = self.predict(X=X, model=model, as_pandas=False)
@@ -665,7 +735,7 @@ class AbstractTabularLearner(AbstractLearner):
             X, y = self.extract_label(X, error_if_missing=error_if_missing)
         w = None
         if self.weight_evaluation:
-            X, w = extract_column(X, self.sample_weight)
+            X, w = self._extract_weights(X, y)
 
         X = self.transform_features(X)
         if y is not None:
@@ -938,6 +1008,8 @@ class AbstractTabularLearner(AbstractLearner):
         assert isinstance(y_true, (np.ndarray, pd.Series))
         assert isinstance(y_pred, (np.ndarray, pd.Series, pd.DataFrame))
         self._validate_class_labels(y_true)
+        if sample_weight is None and self.weight_evaluation and self._class_weight_map is not None:
+            sample_weight = self._get_class_sample_weight(y_true)
         if isinstance(y_pred, np.ndarray):
             if self.problem_type == QUANTILE:
                 y_pred = pd.DataFrame(data=y_pred, columns=self.quantile_levels)
@@ -1333,7 +1405,7 @@ class AbstractTabularLearner(AbstractLearner):
             y = None
         else:
             if self.weight_evaluation:
-                data, weights = extract_column(data, self.sample_weight)
+                data, weights = self._extract_weights(data, data[self.label])
             X = self.transform_features(X=data)
             y = self.transform_labels(y=data[self.label])
 

@@ -161,15 +161,21 @@ class TabularPredictor:
         File path to save the logs.
         If auto, logs will be saved under `predictor_path/logs/predictor_log.txt`.
         Will be ignored if `log_to_file` is set to False
-    sample_weight : str, default = None
-        If specified, this column-name indicates which column of the data should be treated as sample weights. This column will NOT be considered as a predictive feature.
+    sample_weight : str or dict, default = None
+        If a str, this column-name indicates which column of the data should be treated as sample weights. This column will NOT be considered as a predictive feature.
         Sample weights should be non-negative (and cannot be nan), with larger values indicating which rows are more important than others.
         If you want your usage of sample weights to match results obtained outside of this Predictor, then ensure sample weights for your training (or tuning) data sum to the number of rows in the training (or tuning) data.
         You may also specify two special strings: 'auto_weight' (automatically choose a weighting strategy based on the data) or 'balance_weight' (equally weight classes in classification, no effect in regression). If specifying your own sample_weight column, make sure its name does not match these special strings.
+        For binary and multiclass classification, you may instead specify a dict that maps class labels to weights, such as `sample_weight={'common': 1, 'rare': 5}`.
+        Each row is then weighted by the weight of its class, equivalent to a sample weight column with these values, but no such column is needed in the data.
+        Keys must be label values present in the training data (the original labels, not AutoGluon's internal encoding). Classes that are not specified have a weight of 1.
+        Weights must be finite and non-negative, and at least one class in the training data must have a positive weight.
     weight_evaluation : bool, default = False
-        Only considered when `sample_weight` column is not None. Determines whether sample weights should be taken into account when computing evaluation metrics on validation/test data.
+        Only considered when `sample_weight` is not None. Determines whether sample weights should be taken into account when computing evaluation metrics on validation/test data.
         If True, then weighted metrics will be reported based on the sample weights provided in the specified `sample_weight` (in which case `sample_weight` column must also be present in test data).
         In this case, the 'best' model used by default for prediction will also be decided based on a weighted version of evaluation metric.
+        If `sample_weight` is a dict, the weights are derived from the labels of the validation/test data, and no column is needed.
+        Weighted evaluation then requires at least one evaluated row to belong to a class with a positive weight.
         Note: we do not recommend specifying `weight_evaluation` when `sample_weight` is 'auto_weight' or 'balance_weight', instead specify appropriate `eval_metric`.
     groups : str, default = None
         [Experimental] If specified, AutoGluon will use the column named the value of groups in `train_data` during `.fit` as the data splitting indices for the purposes of bagging.
@@ -256,7 +262,7 @@ class TabularPredictor:
         verbosity: int = 2,
         log_to_file: bool = False,
         log_file_path: str = "auto",
-        sample_weight: str = None,
+        sample_weight: str | dict | None = None,
         weight_evaluation: bool = False,
         groups: str = None,
         positive_class: int | str | None = None,
@@ -267,6 +273,8 @@ class TabularPredictor:
         if sample_weight == AUTO_WEIGHT:  # TODO: update auto_weight strategy and make it the default
             sample_weight = None
             logger.log(15, f"{AUTO_WEIGHT} currently does not use any sample weights.")
+        elif isinstance(sample_weight, dict):
+            sample_weight = sample_weight.copy()
         self.sample_weight = sample_weight
         self.weight_evaluation = weight_evaluation  # TODO: sample_weight and weight_evaluation can both be properties that link to self._learner.sample_weight, self._learner.weight_evaluation
         self._decision_threshold = (
@@ -1657,6 +1665,7 @@ class TabularPredictor:
         else:
             self._learner.validate_label(X=train_data)
             inferred_problem_type = self._learner.infer_problem_type(y=train_data[self.label], silent=True)
+        self._learner.validate_class_weight(X=train_data, problem_type=inferred_problem_type)
 
         learning_curves = self._initialize_learning_curve_params(
             learning_curves=learning_curves, problem_type=inferred_problem_type
@@ -3610,6 +3619,7 @@ class TabularPredictor:
             This dataset must also contain the `label` with the same column-name as previously specified.
             If str is passed, `data` will be loaded using the str value as the file path.
             If `self.sample_weight` is set and `self.weight_evaluation==True`, then a column with the sample weight name is checked and used for weighted metric evaluation if it exists.
+            If `self.sample_weight` is a dict of class weights, the weights are instead derived from the `label` column.
         model : str (optional)
             The name of the model to get prediction probabilities from. Defaults to None, which uses the highest scoring model on the validation set.
             Valid models are listed in this `predictor` by calling `predictor.model_names()`.
@@ -3646,10 +3656,10 @@ class TabularPredictor:
             y_pred = self.predict_proba(data=data, model=model)
         else:
             y_pred = self.predict(data=data, model=model)
-        if self.sample_weight is not None and self.weight_evaluation and self.sample_weight in data:
+        if isinstance(self.sample_weight, str) and self.weight_evaluation and self.sample_weight in data:
             sample_weight = data[self.sample_weight]
         else:
-            sample_weight = None
+            sample_weight = None  # `evaluate_predictions` derives the weights if `self.sample_weight` is a dict
         return self.evaluate_predictions(
             y_true=data[self.label],
             y_pred=y_pred,
@@ -3684,7 +3694,9 @@ class TabularPredictor:
             Obtainable via the output of `predictor.predict_proba`.
             Caution: For certain types of `eval_metric` (such as 'roc_auc'), `y_pred` must be predicted-probabilities rather than predicted labels.
         sample_weight : :class:`pd.Series`, default = None
-            Sample weight for each row of data. If None, uniform sample weights are used.
+            Sample weight for each row of data. If None, uniform sample weights are used,
+            unless `self.sample_weight` is a dict of class weights and `self.weight_evaluation==True`,
+            in which case the weights are derived from `y_true`.
         decision_threshold : float, default = None
             The decision threshold to use when converting prediction probabilities to predictions.
             This will impact the scores of metrics such as `f1` and `accuracy`.
