@@ -96,6 +96,31 @@ def test_when_many_real_covariates_present_then_no_performance_warning_is_raised
 
 
 @pytest.mark.parametrize("prediction_length", [1, 5])
+def test_when_recursive_tabular_predicts_then_future_covariates_are_scaled_with_past_values(
+    temp_model_path, prediction_length
+):
+    data = get_data_frame_with_variable_lengths({1: 30, 5: 40, 2: 25})
+    data["known"] = np.arange(1.0, len(data) + 1)
+    feat_gen = TimeSeriesFeatureGenerator(target="target", known_covariates_names=["known"])
+    data = feat_gen.fit_transform(data)
+    model = RecursiveTabularModel(
+        freq=data.freq,
+        path=temp_model_path,
+        prediction_length=prediction_length,
+        covariate_metadata=feat_gen.covariate_metadata,
+        hyperparameters={"model_name": "DUMMY"},
+    )
+    past_data, known_covariates = data.get_model_inputs_for_scoring(prediction_length, ["known"])
+    model.fit(train_data=past_data)
+    with mock.patch.object(model._mlf, "predict", wraps=model._mlf.predict) as mock_predict:
+        model.predict(past_data, known_covariates)
+    X_df = mock_predict.call_args.kwargs["X_df"]
+    past_scale = past_data["known"].groupby(level="item_id", sort=False).mean()
+    expected = X_df["known"].to_numpy() / past_scale.loc[X_df["unique_id"]].to_numpy()
+    np.testing.assert_allclose(X_df["__scaled_known"], expected, rtol=1e-5)
+
+
+@pytest.mark.parametrize("prediction_length", [1, 5])
 @pytest.mark.parametrize("use_past_covariates", [True, False])
 @pytest.mark.parametrize("use_known_covariates", [True, False])
 @pytest.mark.parametrize("use_static_features", [True, False])
