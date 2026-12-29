@@ -16,7 +16,7 @@ from autogluon.core.metrics import Scorer
 from autogluon.core.models.greedy_ensemble.ensemble_selection import EnsembleSelection
 
 from .. import version as ag_version
-from ..constants import BINARY, LOGITS, MULTICLASS, REGRESSION, TEST, VAL, Y_PRED, Y_TRUE
+from ..constants import BINARY, LOGITS, MULTICLASS, REGRESSION, TEST, VAL, Y_PRED, Y_PRED_PROB, Y_TRUE
 from ..optim import compute_score
 from ..utils import (
     extract_from_output,
@@ -403,6 +403,25 @@ class EnsembleLearner(BaseLearner):
         self._eval_metric_name = first_learner._eval_metric_name
         self._problem_type = first_learner._problem_type
 
+    def _compute_ensemble_score(self, predictions: np.ndarray, labels: np.ndarray) -> float:
+        metric = self._eval_metric_func
+        metric_data = {Y_TRUE: labels}
+        if metric.needs_proba or metric.needs_threshold:
+            # Binary ensemble predictions are positive-class probabilities, whereas
+            # compute_score expects a two-dimensional probability array.
+            if self._problem_type == BINARY and predictions.ndim == 1:
+                predictions = np.column_stack((1 - predictions, predictions))
+            metric_data[Y_PRED_PROB] = predictions
+        else:
+            # Regression predictions have already been inverse transformed.
+            if metric.needs_pred and self._problem_type != REGRESSION:
+                predictions = self._df_preprocessor.transform_prediction(
+                    y_pred=predictions,
+                    inverse_categorical=False,
+                )
+            metric_data[Y_PRED] = predictions
+        return compute_score(metric_data=metric_data, metric=metric)
+
     def fit_ensemble(
         self,
         predictions: Optional[List[np.ndarray]] = None,
@@ -451,20 +470,7 @@ class EnsembleLearner(BaseLearner):
         predictions = [predictions[j] for j in selected_learner_indices]
         predictions = weighted_ensemble.predict_proba(predictions)
 
-        # for regression, the transform_prediction() is already called in predict_all()
-        if self._eval_metric_func.needs_pred and self._problem_type != REGRESSION:
-            predictions = self._df_preprocessor.transform_prediction(
-                y_pred=predictions,
-                inverse_categorical=False,
-            )
-        metric_data = {
-            Y_PRED: predictions,
-            Y_TRUE: labels,
-        }
-        score = compute_score(
-            metric_data=metric_data,
-            metric=self._eval_metric_func,
-        )
+        score = self._compute_ensemble_score(predictions=predictions, labels=labels)
 
         logger.debug(f"\nEnsembling score on validation data: {score}")
 
@@ -635,30 +641,10 @@ class EnsembleLearner(BaseLearner):
         for per_predictions, per_learner in zip(predictions, self._selected_learners):
             if not isinstance(per_learner, str):
                 per_learner = per_learner.path
-            metric_data = {
-                Y_PRED: per_predictions,
-                Y_TRUE: labels,
-            }
-            all_scores[per_learner] = compute_score(
-                metric_data=metric_data,
-                metric=self._eval_metric_func,
-            )
+            all_scores[per_learner] = self._compute_ensemble_score(predictions=per_predictions, labels=labels)
 
         predictions = self._weighted_ensemble.predict_proba(predictions)
-        # for regression, the transform_prediction() is already called in predict_all()
-        if self._eval_metric_func.needs_pred and self._problem_type != REGRESSION:
-            predictions = self._df_preprocessor.transform_prediction(
-                y_pred=predictions,
-                inverse_categorical=False,
-            )
-        metric_data = {
-            Y_PRED: predictions,
-            Y_TRUE: labels,
-        }
-        all_scores["ensemble"] = compute_score(
-            metric_data=metric_data,
-            metric=self._eval_metric_func,
-        )
+        all_scores["ensemble"] = self._compute_ensemble_score(predictions=predictions, labels=labels)
 
         return all_scores
 

@@ -1,7 +1,15 @@
 import os
 import shutil
 
+import numpy as np
+import pandas as pd
+import pytest
+from omegaconf import OmegaConf
+from sklearn import metrics
+
 from autogluon.multimodal import MultiModalPredictor
+from autogluon.multimodal.data import MultiModalFeaturePreprocessor
+from autogluon.multimodal.learners.ensemble import EnsembleLearner
 
 from ..utils import PetFinderDataset, get_home_dir, verify_predictor_save_load
 
@@ -108,3 +116,67 @@ def test_ensemble_with_pretrained_predictors():
     assert len(ensemble_predictor._learner._selected_learners) == 2
     score = ensemble_predictor.evaluate(dataset.test_df)
     verify_predictor_save_load(ensemble_predictor, dataset.test_df, verify_embedding=False)
+
+
+@pytest.mark.parametrize(
+    "problem_type,metric_name,binary_matrix",
+    [
+        ("binary", "roc_auc", False),
+        ("binary", "log_loss", False),
+        ("binary", "log_loss", True),
+        ("binary", "accuracy", False),
+        ("multiclass", "log_loss", False),
+        ("multiclass", "accuracy", False),
+        ("regression", "root_mean_squared_error", False),
+    ],
+)
+def test_ensemble_scoring(problem_type, metric_name, binary_matrix, tmp_path):
+    # Precomputed member predictions exercise ensemble selection and evaluation
+    # without training or downloading any multimodal models.
+    if problem_type == "binary":
+        labels = np.array([0, 1, 0, 1])
+        predictions = [np.array([0.2, 0.7, 0.4, 0.8]), np.array([0.6, 0.9, 0.1, 0.4])]
+        if binary_matrix:
+            predictions = [np.column_stack((1 - p, p)) for p in predictions]
+    elif problem_type == "multiclass":
+        labels = np.array([0, 1, 2])
+        predictions = [
+            np.array([[0.7, 0.2, 0.1], [0.2, 0.6, 0.2], [0.1, 0.2, 0.7]]),
+            np.array([[0.4, 0.5, 0.1], [0.1, 0.7, 0.2], [0.1, 0.2, 0.7]]),
+        ]
+    else:
+        labels = np.array([0.1, 1.3, 2.5])
+        predictions = [np.array([0.2, 1.0, 2.6]), np.array([0.3, 1.2, 2.8])]
+
+    learner = EnsembleLearner(
+        label="label", problem_type=problem_type, eval_metric=metric_name, path=str(tmp_path / "ensemble")
+    )
+    learner._df_preprocessor = MultiModalFeaturePreprocessor(
+        config=OmegaConf.create({"pos_label": None, "label": {"numerical_preprocessing": None}}),
+        column_types={"label": "numerical" if problem_type == "regression" else "categorical"},
+        label_column="label",
+    )
+    data = pd.DataFrame({"label": labels})
+    learner._df_preprocessor.fit(y=data["label"])
+
+    members = ["first", "second"]
+    learner._weighted_ensemble, learner._selected_indices = learner.fit_ensemble(
+        predictions=predictions, labels=labels, learners=members
+    )
+    learner._selected_learners = [members[i] for i in learner._selected_indices]
+    learner._fit_called = True
+
+    scores = learner.evaluate(data=data, predictions=predictions, labels=labels)
+    expected_predictions = dict(zip(members, predictions))
+    expected_predictions["ensemble"] = learner._weighted_ensemble.predict_proba(predictions)
+    assert scores.keys() == expected_predictions.keys()
+    metric = {
+        "roc_auc": metrics.roc_auc_score,
+        "log_loss": metrics.log_loss,
+        "accuracy": metrics.accuracy_score,
+        "root_mean_squared_error": metrics.root_mean_squared_error,
+    }[metric_name]
+    for name, prediction in expected_predictions.items():
+        if metric_name == "accuracy":
+            prediction = (prediction > 0.5).astype(int) if problem_type == "binary" else prediction.argmax(axis=1)
+        assert scores[name] == pytest.approx(metric(labels, prediction))
