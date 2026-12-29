@@ -20,7 +20,9 @@ def _soft_log_loss(true_probs, predicted_probs):
     if true_probs.shape != predicted_probs.shape:
         raise ValueError("truth and prediction must be 2D numpy arrays with the same shape")
 
-    # true_probs = np.clip(true_probs, a_min=EPS, a_max=None)
+    # EPS rounds to zero in float16, leaving log(0) even after clipping.
+    if predicted_probs.dtype == np.float16:
+        predicted_probs = predicted_probs.astype(np.float32)
     predicted_probs = np.clip(predicted_probs, a_min=EPS, a_max=None)  # clip 0s to avoid NaN
     true_probs = true_probs / true_probs.sum(axis=1, keepdims=1)  # renormalize
     predicted_probs = predicted_probs / predicted_probs.sum(axis=1, keepdims=1)
