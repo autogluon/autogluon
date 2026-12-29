@@ -34,11 +34,20 @@ def _check_targets_compat(solution, prediction):
     return out[:3]
 
 
-def balanced_accuracy(solution, prediction):
+def balanced_accuracy(solution, prediction, sample_weight=None):
     y_type, solution, prediction = _check_targets_compat(solution, prediction)
 
     if y_type not in ["binary", "multiclass", "multilabel-indicator"]:
         raise ValueError(f"{y_type} is not supported")
+
+    weights = None
+    if sample_weight is not None:
+        check_consistent_length(solution, prediction, sample_weight)
+        weights = np.asarray(sample_weight, dtype=float)
+        if weights.ndim != 1:
+            raise ValueError("Sample weights must be 1D array or scalar")
+        if np.all(weights == 0):
+            raise ValueError("Sample weights must contain at least one non-zero number.")
 
     if y_type == "binary":
         # Do not transform into any multiclass representation
@@ -71,31 +80,36 @@ def balanced_accuracy(solution, prediction):
     else:
         raise NotImplementedError(f"bac_metric does not support task type {y_type}")
 
-    fn = np.sum(np.multiply(solution, (1 - prediction)), axis=0, dtype=float)
-    tp = np.sum(np.multiply(solution, prediction), axis=0, dtype=float)
-    # A class with no samples in `solution` has no recall, so it is left out of the average, as in sklearn's
+    w = 1.0 if weights is None else (weights if y_type == "binary" else weights[:, np.newaxis])
+    fn = np.sum(np.multiply(solution, (1 - prediction)) * w, axis=0, dtype=float)
+    tp = np.sum(np.multiply(solution, prediction) * w, axis=0, dtype=float)
+    # A class with no positive weight in `solution` has no recall, so it is left out of the average, as in sklearn's
     # `balanced_accuracy_score`. The bounding below would give it a recall of 1: a class found only in `prediction`
     # raised the score, so predicting a class absent from `solution` scored better than predicting a present one.
     pos_present = (tp + fn) > 0
-    # Bounding to avoid division by 0
-    eps = 1e-15
-    tp = np.maximum(eps, tp)
-    pos_num = np.maximum(eps, tp + fn)
-    tpr = tp / pos_num  # true positive rate (sensitivity)
 
     if y_type in ("binary", "multilabel-indicator"):
-        tn = np.sum(np.multiply((1 - solution), (1 - prediction)), axis=0, dtype=float)
-        fp = np.sum(np.multiply((1 - solution), prediction), axis=0, dtype=float)
+        tn = np.sum(np.multiply((1 - solution), (1 - prediction)) * w, axis=0, dtype=float)
+        fp = np.sum(np.multiply((1 - solution), prediction) * w, axis=0, dtype=float)
         neg_present = (tn + fp) > 0
-        tn = np.maximum(eps, tn)
-        neg_num = np.maximum(eps, tn + fp)
-        tnr = tn / neg_num  # true negative rate (specificity)
         if y_type == "binary":
-            bac = np.array([tnr, tpr])[np.array([neg_present, pos_present])]
+            # Compute recall directly over present classes so tiny sample_weight values are not distorted by eps.
+            recalls = []
+            if neg_present:
+                recalls.append(tn / (tn + fp))
+            if pos_present:
+                recalls.append(tp / (tp + fn))
+            bac = np.array(recalls)
         else:
+            # Bounding to avoid division by 0
+            eps = 1e-15
+            tp = np.maximum(eps, tp)
+            tpr = tp / np.maximum(eps, tp + fn)  # true positive rate (sensitivity)
+            tn = np.maximum(eps, tn)
+            tnr = tn / np.maximum(eps, tn + fp)  # true negative rate (specificity)
             bac = 0.5 * (tpr + tnr)
     elif y_type == "multiclass":
-        bac = tpr[pos_present]
+        bac = tp[pos_present] / (tp[pos_present] + fn[pos_present])
     else:
         raise ValueError(y_type)
 
