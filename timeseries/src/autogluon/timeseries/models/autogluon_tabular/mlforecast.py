@@ -254,15 +254,15 @@ class AbstractMLForecastModel(AbstractTimeSeriesModel):
         if len(missing_entries):
             df = df.set_index(["unique_id", "ds"]).drop(missing_entries, errors="ignore").reset_index()
 
-        if max_num_samples is not None and len(df) > max_num_samples:
-            df = df.sample(n=max_num_samples)
-
         grouped_df = df.groupby(MLF_ITEMID, sort=False)
 
         # Use up to `prediction_length` last rows as validation set (but no more than 50% of the rows)
         val_rows_per_item = min(self.prediction_length, math.ceil(0.5 * len(df) / num_items))
         train_df = grouped_df.nth(slice(None, -val_rows_per_item))
         val_df = grouped_df.tail(val_rows_per_item)
+        # Subsample after the split since `sample` shuffles the rows
+        if max_num_samples is not None and len(train_df) > max_num_samples:
+            train_df = train_df.sample(n=max_num_samples)
         logger.debug(f"train_df shape: {train_df.shape}, val_df shape: {val_df.shape}")
 
         return train_df.drop(columns=[MLF_TIMESTAMP]), val_df.drop(columns=[MLF_TIMESTAMP])  # type: ignore
