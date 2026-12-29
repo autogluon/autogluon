@@ -178,16 +178,27 @@ class CVSplitter:
             with warning_filter():
                 try:
                     out = [[train_index, test_index] for train_index, test_index in splitter.split(X, y)]
-                except:
-                    y_dummy = pd.concat([y, pd.Series([-1] * self.n_splits)], ignore_index=True)
-                    X_dummy = pd.concat([X, X.head(self.n_splits)], ignore_index=True)
-                    invalid_index = set(list(y_dummy.tail(self.n_splits).index))
-                    out = [[train_index, test_index] for train_index, test_index in splitter.split(X_dummy, y_dummy)]
-                    len_out = len(out)
-                    for i in range(len_out):
-                        train_index, test_index = out[i]
-                        out[i][0] = [index for index in train_index if index not in invalid_index]
-                        out[i][1] = [index for index in test_index if index not in invalid_index]
+                except ValueError:
+                    # Only apply the dummy-class workaround when every class has fewer than
+                    # n_splits samples, so other errors (e.g. NaN labels, n_samples < n_splits,
+                    # mismatched X/y lengths) still propagate.
+                    n_samples = len(y)
+                    if (
+                        len(X) != n_samples
+                        or n_samples < self.n_splits
+                        or y.isna().any()
+                        or y.value_counts().max() >= self.n_splits
+                    ):
+                        raise
+                    # Factorize y to non-negative integer codes so the -1 dummy class never mixes
+                    # types (e.g. string/category labels) or collides with a real -1 class label.
+                    y_codes, _ = pd.factorize(y, sort=True, use_na_sentinel=False)
+                    y_dummy = np.concatenate([y_codes, np.full(self.n_splits, -1)])
+                    X_dummy = np.zeros(len(y_dummy))
+                    out = [
+                        [train_index[train_index < n_samples], test_index[test_index < n_samples]]
+                        for train_index, test_index in splitter.split(X_dummy, y_dummy)
+                    ]
             return out
         else:
             return [[train_index, test_index] for train_index, test_index in splitter.split(X, y, groups=self.groups)]

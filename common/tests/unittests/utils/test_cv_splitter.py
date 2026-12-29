@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.model_selection import StratifiedKFold
 
 from autogluon.common.utils.cv_splitter import CVSplitter
 
@@ -219,3 +220,71 @@ class TestCustomSplitsDataFrameIndex:
         result = cv.split(X, y)
         _, test_pos = result[0]
         assert X.iloc[test_pos].index.tolist() == ["row_0", "row_1", "row_2"]
+
+
+# ---------------------------------------------------------------------------
+# Stratified fallback when every class has fewer than n_splits samples
+# ---------------------------------------------------------------------------
+
+
+class TestStratifiedFallback:
+    @staticmethod
+    def _assert_valid_splits(result, n_samples: int, n_expected_splits: int):
+        assert len(result) == n_expected_splits
+        all_pos = set(range(n_samples))
+        for train_idx, test_idx in result:
+            assert isinstance(train_idx, np.ndarray)
+            assert isinstance(test_idx, np.ndarray)
+            train_set, test_set = set(train_idx.tolist()), set(test_idx.tolist())
+            assert train_set.isdisjoint(test_set)
+            assert train_set | test_set == all_pos
+
+    def test_string_labels_with_rare_classes(self):
+        X = pd.DataFrame({"f": range(6)})
+        y = pd.Series(["a", "a", "b", "b", "c", "c"])
+        cv = CVSplitter(n_splits=5, stratify=True, random_state=0)
+        result = cv.split(X, y)
+        self._assert_valid_splits(result, n_samples=6, n_expected_splits=5)
+
+    def test_categorical_labels_with_rare_classes(self):
+        X = pd.DataFrame({"f": range(6)})
+        y = pd.Series(pd.Categorical(["a", "a", "b", "b", "c", "c"]))
+        cv = CVSplitter(n_splits=5, stratify=True, random_state=0)
+        result = cv.split(X, y)
+        self._assert_valid_splits(result, n_samples=6, n_expected_splits=5)
+
+    def test_numpy_array_X_with_rare_classes(self):
+        X = np.zeros(6)
+        y = pd.Series([0, 0, 1, 1, 2, 2])
+        cv = CVSplitter(n_splits=5, stratify=True, random_state=0)
+        result = cv.split(X, y)
+        self._assert_valid_splits(result, n_samples=6, n_expected_splits=5)
+
+    def test_existing_minus_one_class_not_merged_with_dummy(self):
+        X = pd.DataFrame({"f": range(8)})
+        y = pd.Series([-1, -1, -1, -1, 0, 0, 0, 0])
+        cv = CVSplitter(splitter_cls=StratifiedKFold, n_splits=5, stratify=True, shuffle=False, random_state=None)
+        result = cv.split(X, y)
+        self._assert_valid_splits(result, n_samples=8, n_expected_splits=5)
+        # Class -1 has only 4 samples across 5 folds, so no fold should hold 2 of them.
+        for _, test_idx in result:
+            assert int((y.iloc[test_idx] == -1).sum()) <= 1
+
+    def test_repeated_stratified_fallback(self):
+        X = np.zeros(6)
+        y = pd.Series(["a", "a", "b", "b", "c", "c"])
+        cv = CVSplitter(n_splits=5, n_repeats=2, stratify=True, random_state=0)
+        result = cv.split(X, y)
+        self._assert_valid_splits(result, n_samples=6, n_expected_splits=10)
+
+    def test_invalid_inputs_still_raise(self):
+        X_small = pd.DataFrame({"f": range(4)})
+        y_small = pd.Series(["a", "b", "c", "d"])
+        cv = CVSplitter(n_splits=5, stratify=True, random_state=0)
+        with pytest.raises(ValueError, match="greater than the number of samples"):
+            cv.split(X_small, y_small)
+
+        X_nan = pd.DataFrame({"f": range(6)})
+        y_nan = pd.Series([0.0, 0.0, 1.0, 1.0, np.nan, np.nan])
+        with pytest.raises(ValueError, match="NaN"):
+            cv.split(X_nan, y_nan)
