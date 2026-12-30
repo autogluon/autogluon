@@ -26,8 +26,12 @@ def pinball_loss(target_value, quantile_values, quantile_levels, sample_weight=N
             "quantile prediction values must have the same number of predictions as the number of quantile levels"
         )
 
-    # pinball loss
-    error_values = target_value - quantile_values
+    # Subtract wide integers exactly before converting the difference to float.
+    integer_inputs = target_value.dtype.kind in "iu" and quantile_values.dtype.kind in "iu"
+    if integer_inputs and max(target_value.itemsize, quantile_values.itemsize) == 8:
+        error_values = np.subtract(target_value, quantile_values, dtype=object).astype(float)
+    else:
+        error_values = np.subtract(target_value, quantile_values, dtype=float)
     loss_values = np.maximum(quantile_levels * error_values, (quantile_levels - 1) * error_values)
 
     # return mean over all samples (sample weighted) and quantile levels
