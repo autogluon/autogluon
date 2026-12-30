@@ -35,9 +35,8 @@ extras_require = {
         "lightgbm>=4.0,<4.8",  # <{N+1} upper cap, where N is the latest released minor version
     ],
     "catboost": [
-        # CatBoost publishes wheels only for these architectures. Elsewhere (e.g. s390x, ppc64le, Windows ARM64)
-        # pip would try to build its sdist, which fails, so skip CatBoost there instead of failing the whole install.
-        # Each value is listed with `==` because `in` in a PEP 508 marker matches substrings.
+        # Only these architectures have CatBoost wheels; elsewhere (s390x, ppc64le, Windows ARM64) the sdist build fails.
+        # `==` per value because `in` in a PEP 508 marker matches substrings.
         "catboost>=1.2,<1.3; platform_machine == 'x86_64' or platform_machine == 'AMD64'"
         " or platform_machine == 'aarch64' or platform_machine == 'arm64'",
     ],

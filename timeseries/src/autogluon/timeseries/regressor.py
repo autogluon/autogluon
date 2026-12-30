@@ -74,7 +74,7 @@ class GlobalCovariateRegressor(CovariateRegressor):
 
     def __init__(
         self,
-        model_name: str = "CAT",
+        model_name: str = "GBM",
         model_hyperparameters: dict[str, Any] | None = None,
         eval_metric: str = "mean_absolute_error",
         refit_during_predict: bool = False,

@@ -61,11 +61,10 @@ class PerStepTabularModel(AbstractTimeSeriesModel):
         If None, will be determined automatically based on the frequency of the data.
     target_scaler : {"standard", "mean_abs", "min_max", "robust", None}, default = "mean_abs"
         Scaling applied to each time series.
-    model_name : str, default = "CAT"
+    model_name : str, default = "GBM"
         Name of the tabular regression model. See ``autogluon.tabular.registry.ag_model_registry`` or
         `the documentation <https://auto.gluon.ai/stable/api/autogluon.tabular.models.html>`_ for the list of available
-        tabular models. The default ``"CAT"`` requires CatBoost, an optional dependency installed with
-        ``pip install "autogluon.timeseries[catboost]"``.
+        tabular models.
     model_hyperparameters : dict[str, Any], optional
         Hyperparameters passed to the tabular regression model.
     validation_fraction : float or None, default = 0.1
@@ -123,7 +122,7 @@ class PerStepTabularModel(AbstractTimeSeriesModel):
 
     def _get_default_hyperparameters(self):
         return {
-            "model_name": "CAT",
+            "model_name": "GBM",
             "model_hyperparameters": {},
             "target_scaler": "mean_abs",
             "validation_fraction": 0.1,
