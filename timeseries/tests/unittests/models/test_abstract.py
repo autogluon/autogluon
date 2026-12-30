@@ -175,10 +175,13 @@ def test_when_max_time_limit_ratio_is_provided_with_aux_params_then_time_limit_i
         path=temp_model_path,
         hyperparameters={AG_ARGS_FIT: {"max_time_limit_ratio": 0.8}},
     )
-    with mock.patch.object(model, "_fit") as mock_internal_fit:
+    with (
+        mock.patch.object(model, "_fit") as mock_internal_fit,
+        mock.patch("autogluon.timeseries.models.abstract.abstract_timeseries_model.time.monotonic", return_value=0),
+    ):
         model.fit(train_data=train_data, time_limit=10)
         mock_internal_fit.assert_called_once()
-        pytest.approx(mock_internal_fit.call_args.kwargs["time_limit"], 0.8 * 10)
+        assert mock_internal_fit.call_args.kwargs["time_limit"] == pytest.approx(0.8 * 10)
 
 
 def test_when_model_is_fit_with_time_limit_less_than_zero_then_error_is_raised(temp_model_path, train_data):

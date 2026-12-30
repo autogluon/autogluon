@@ -416,6 +416,7 @@ class TimeSeriesTrainer(AbstractTrainer[TimeSeriesModelBase]):
         excluded_model_types: list[str] | None = None,
         time_limit: float | None = None,
         random_seed: int | None = None,
+        time_limit_policy: Literal["split", "sequential"] = "split",
     ):
         """Fit a set of timeseries models specified by the `hyperparameters`
         dictionary that maps model names to their specified hyperparameters.
@@ -443,7 +444,19 @@ class TimeSeriesTrainer(AbstractTrainer[TimeSeriesModelBase]):
             Time limit for training
         random_seed
             Random seed that will be set to each model during training
+        time_limit_policy
+            How the remaining time is allocated after reserving time for ensembling.
+            Both policies attempt models one at a time in priority order.
+
+            * ``"split"``: Divide the available time among models still to be attempted, recalculating after each
+              model finishes or is skipped so unused time is available to later models.
+            * ``"sequential"``: Give each model all remaining available time, allowing higher-priority models to
+              train beyond their split allocation. Lower-priority models use whatever time remains and may be skipped.
+
+            Applies to both training and hyperparameter tuning. Has no effect when ``time_limit`` is ``None``.
         """
+        if time_limit_policy not in ("split", "sequential"):
+            raise ValueError(f"time_limit_policy must be 'split' or 'sequential', got {time_limit_policy!r}")
         logger.info(f"\nStarting training. Start time is {time.strftime('%Y-%m-%d %H:%M:%S')}")
 
         # Handle ensemble hyperparameters
@@ -505,7 +518,9 @@ class TimeSeriesTrainer(AbstractTrainer[TimeSeriesModelBase]):
                     )
                 else:
                     time_reserved_for_ensemble = 0.0
-                time_left_for_model = (time_left - time_reserved_for_ensemble) / (num_base_models - i)
+                time_left_for_model = time_left - time_reserved_for_ensemble
+                if time_limit_policy == "split":
+                    time_left_for_model /= num_base_models - i
                 if time_left <= 0:
                     logger.info(f"Stopping training due to lack of time remaining. Time left: {time_left:.1f} seconds")
                     break
