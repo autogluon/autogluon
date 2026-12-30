@@ -385,6 +385,30 @@ def test_when_leading_nans_are_present_then_seasonal_naive_can_forecast(temp_mod
     assert not pd.isna(predictions).any(axis=None)
 
 
+@pytest.mark.parametrize("seasonal_period", [1, 4])
+def test_when_seasonal_naive_predicts_then_quantile_scale_grows_once_per_season(seasonal_period, temp_model_path):
+    # Forecast standard deviation of the seasonal naive method is sigma * sqrt(floor((h - 1) / m) + 1),
+    # see https://otexts.com/fpp3/prediction-intervals.html
+    prediction_length = 9
+    data = get_data_frame_with_item_index(item_list=["A"], data_length=40, freq="D")
+    data["target"] = np.random.default_rng(0).normal(size=40).cumsum()
+    model = SeasonalNaiveModel(
+        path=temp_model_path,
+        prediction_length=prediction_length,
+        quantile_levels=[0.9],
+        hyperparameters={**DEFAULT_HYPERPARAMETERS, "seasonal_period": seasonal_period},
+    )
+    model.fit(train_data=data)
+    predictions = model.predict(data)
+
+    y = data["target"].to_numpy()
+    residuals = y[seasonal_period:] - y[:-seasonal_period]
+    sigma = np.sqrt(np.mean(residuals**2))
+    k = np.arange(prediction_length) // seasonal_period
+    expected = 1.2815515655446004 * sigma * np.sqrt(k + 1)
+    assert np.allclose(predictions["0.9"] - predictions["mean"], expected)
+
+
 @pytest.mark.parametrize(
     "hyperparameters, expected_cls",
     [
