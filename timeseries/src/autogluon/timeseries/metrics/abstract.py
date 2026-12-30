@@ -127,6 +127,13 @@ class TimeSeriesScorer:
         assert (predictions.num_timesteps_per_item() == self.prediction_length).all()
         assert data_future.index.equals(predictions.index), "Prediction and data indices do not match."
 
+        # Metrics reshape each item's horizon into one row and align it with that item's history.
+        if not data_past.index.is_monotonic_increasing:
+            data_past = data_past.sort_index(level=TimeSeriesDataFrame.ITEMID, sort_remaining=False)
+        if not data_future.index.is_monotonic_increasing:
+            data_future = data_future.sort_index(level=TimeSeriesDataFrame.ITEMID, sort_remaining=False)
+            predictions = predictions.sort_index(level=TimeSeriesDataFrame.ITEMID, sort_remaining=False)
+
         try:
             with warning_filter():
                 self.save_past_metrics(
