@@ -17,7 +17,7 @@ from gluonts.ev.metrics import Metric as GluonTSMetric
 from gluonts.model.evaluation import evaluate_forecasts
 from gluonts.model.forecast import QuantileForecast
 
-from autogluon.timeseries import TimeSeriesPredictor
+from autogluon.timeseries import TimeSeriesDataFrame, TimeSeriesPredictor
 from autogluon.timeseries.metrics import (
     AVAILABLE_METRICS,
     DEFAULT_METRIC_NAME,
@@ -321,6 +321,31 @@ def test_when_eval_metric_seasonal_period_is_longer_than_ts_then_squared_seasona
         y_past=DUMMY_TS_DATAFRAME["target"], seasonal_period=seasonal_period
     )
     assert (naive_error_per_item == 1.0).all()
+
+
+@pytest.mark.parametrize("eval_metric", ["MASE", "RMSSE", "SQL"])
+def test_when_item_has_no_past_values_then_its_seasonal_error_is_set_to_1(eval_metric):
+    # Item "B" has only the forecast horizon, so it has no past values at all. It should be scaled like an
+    # item whose single past value is too short for a seasonal difference, i.e. with a seasonal error of 1.0.
+    prediction_length = 2
+
+    def score(b_values):
+        df = pd.DataFrame(
+            {
+                "item_id": ["A"] * 6 + ["B"] * len(b_values),
+                "timestamp": list(pd.date_range("2024-01-01", periods=6, freq="D"))
+                + list(pd.date_range("2024-01-01", periods=len(b_values), freq="D")),
+                "target": [1.0, 3.0, 2.0, 5.0, 4.0, 6.0] + b_values,
+            }
+        )
+        data = TimeSeriesDataFrame.from_data_frame(df)
+        predictions = data.slice_by_timestep(-prediction_length, None).rename(columns={"target": "mean"}) + 1.0
+        for q in ["0.1", "0.5", "0.9"]:
+            predictions[q] = predictions["mean"]
+        metric = check_get_evaluation_metric(eval_metric, prediction_length=prediction_length, seasonal_period=1)
+        return metric(data, predictions)
+
+    assert score([10.0, 20.0]) == pytest.approx(score([0.0, 10.0, 20.0]))
 
 
 @pytest.mark.parametrize("prediction_length, seasonal_period, expected_result", [(3, 1, 3), (6, 3, 2)])
