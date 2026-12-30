@@ -77,10 +77,7 @@ class TestChakraTSModel:
 
     def test_accept_license_defaults_to_false(self):
         model = ChakraTSModel(hyperparameters={"device": "cpu"})
-        with (
-            patch.object(chakrats_module.ChakraTS, "from_pretrained") as from_pretrained,
-            patch.object(ChakraTSModel, "_log_license"),
-        ):
+        with patch.object(chakrats_module.ChakraTS, "from_pretrained") as from_pretrained:
             model.load_model()
         assert from_pretrained.call_args.kwargs["accept_license"] is False
 

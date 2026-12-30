@@ -45,7 +45,7 @@ class ChakraTSModel(AbstractTimeSeriesModel):
 
     The ``yhatmodels`` code is Apache-2.0. The ChakraTS-OS-10M weights are released under a **non-commercial**
     license (research, evaluation and benchmarks), which applies to their use through AutoGluon as well; a notice is
-    logged when the weights are loaded. AutoGluon does not accept the license on the user's behalf: by default,
+    logged when the model is fit. AutoGluon does not accept the license on the user's behalf: by default,
     ``yhatmodels`` names the license and where to read it when it first downloads the weights. Set
     ``accept_license=True`` if you have read the license and accept it; ``yhatmodels`` then skips that notice.
 
@@ -168,7 +168,6 @@ class ChakraTSModel(AbstractTimeSeriesModel):
             revision=self.get_hyperparameter("revision"),
             accept_license=bool(self.get_hyperparameter("accept_license")),
         )
-        self._log_license()
 
     def _is_yhatlabs_checkpoint(self) -> bool:
         return self.model_path.startswith("yhatlabs/")
