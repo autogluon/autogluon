@@ -1,6 +1,7 @@
 import pytest
 
 from autogluon.timeseries.models import (
+    ChakraTSModel,
     Chronos2Model,
     Chronos3Model,
     ChronosModel,
@@ -133,6 +134,21 @@ def patch_t0_constructor():
     return t0_model
 
 
+def patch_chakrats_constructor():
+    """Return ChakraTSModel constructor with a tiny untrained ChakraTS saved locally, so no weights are downloaded."""
+    from .test_chakrats import tiny_model_path
+
+    def chakrats_model(*args, **kwargs):
+        hyperparameters = {
+            "model_path": tiny_model_path(),
+            "device": "cpu",
+            **(kwargs.pop("hyperparameters", None) or {}),
+        }
+        return ChakraTSModel(*args, hyperparameters=hyperparameters, **kwargs)
+
+    return chakrats_model
+
+
 @pytest.fixture(
     scope="session",
     params=(
@@ -173,6 +189,7 @@ def patch_t0_constructor():
             patch_toto_constructor(),
             patch_toto2_constructor(),
             patch_t0_constructor(),
+            patch_chakrats_constructor(),
         ]
     ),
 )
@@ -194,6 +211,7 @@ def model_class(request):
             patch_toto_constructor(),
             patch_toto2_constructor(),
             patch_t0_constructor(),
+            patch_chakrats_constructor(),
         ]
     ),
 )
