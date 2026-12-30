@@ -55,8 +55,14 @@ def basic_filter(
         If provided, only these columns will be considered for filtering
     use_polars : bool, default=False
         Whether to use Polars for filtering (faster for large datasets)
-    remove_constant_mostlynan : bool, default=True
-        Whether to remove features that are nearly constant or mostly NaN
+    data_cleaning : bool, default=True
+        Whether to remove features that are mostly NaN or dominated by a single value
+    nan_threshold : float, default=0.99
+        Features whose fraction of NaN values is at least this threshold are removed.
+        Only used if ``data_cleaning=True``.
+    mode_imbalance_threshold : float, default=0.99
+        Features whose most frequent value makes up at least this fraction of the rows are removed.
+        Only used if ``data_cleaning=True``.
     Returns
     -------
     pd.DataFrame
