@@ -7,10 +7,10 @@ import pytest
 
 from autogluon.common.utils.utils import seed_everything
 from autogluon.timeseries import TimeSeriesPredictor
-from autogluon.timeseries.models import Chronos2Model, ChronosModel
+from autogluon.timeseries.models import Chronos2Model, Chronos3Model, ChronosModel
 
 from ...common import DUMMY_TS_DATAFRAME
-from ..common import CHRONOS2_MODEL_PATH, CHRONOS_BOLT_MODEL_PATH, CHRONOS_CLASSIC_MODEL_PATH
+from ..common import CHRONOS2_MODEL_PATH, CHRONOS3_MODEL_PATH, CHRONOS_BOLT_MODEL_PATH, CHRONOS_CLASSIC_MODEL_PATH
 
 PREDICTION_LENGTH = 3
 
@@ -41,6 +41,7 @@ ALL_MODELS = [
     (ChronosModel, CHRONOS_BOLT_MODEL_PATH),
     (ChronosModel, CHRONOS_CLASSIC_MODEL_PATH),
     (Chronos2Model, CHRONOS2_MODEL_PATH),
+    (Chronos3Model, CHRONOS3_MODEL_PATH),
 ]
 
 

@@ -3,6 +3,7 @@ import pytest
 from autogluon.timeseries.models import (
     ChakraTSModel,
     Chronos2Model,
+    Chronos3Model,
     ChronosModel,
     PerStepTabularModel,
     T0Model,
@@ -13,6 +14,7 @@ from autogluon.timeseries.models import (
 from .common import (
     ALL_LOCAL_MODELS,
     CHRONOS2_MODEL_PATH,
+    CHRONOS3_MODEL_PATH,
     CHRONOS_BOLT_MODEL_PATH,
     CHRONOS_CLASSIC_MODEL_PATH,
     GLUONTS_MODELS,
@@ -183,6 +185,7 @@ def patch_chakrats_constructor():
                     "fine_tune_steps": 10,
                 },
             ),
+            patch_constructor(Chronos3Model, extra_hyperparameters={"model_path": CHRONOS3_MODEL_PATH}),
             patch_toto_constructor(),
             patch_toto2_constructor(),
             patch_t0_constructor(),
@@ -204,6 +207,7 @@ def model_class(request):
             patch_constructor(ChronosModel, extra_hyperparameters={"model_path": CHRONOS_BOLT_MODEL_PATH}),
             patch_constructor(ChronosModel, extra_hyperparameters={"model_path": CHRONOS_CLASSIC_MODEL_PATH}),
             patch_constructor(Chronos2Model, extra_hyperparameters={"model_path": CHRONOS2_MODEL_PATH}),
+            patch_constructor(Chronos3Model, extra_hyperparameters={"model_path": CHRONOS3_MODEL_PATH}),
             patch_toto_constructor(),
             patch_toto2_constructor(),
             patch_t0_constructor(),

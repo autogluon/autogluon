@@ -775,15 +775,20 @@ class AbstractModel(ModelBase, Tunable):
 
         They are picked on the train rows of the fit (the first frame with as many rows as the labels `fit` was
         given), and every later frame keeps them. The feature metadata then names the kept features only.
+        A feature of special type `S_GROUP_KEY` names a row's group and is no input to rank: it is kept next
+        to the `ag.keep_top_features` features and never counted among them.
         """
         n_keep = self.params_aux.get("keep_top_features", None) if self.params_aux else None
         y = getattr(self, "_fit_y_for_feature_cap", None)
         if getattr(self, "_kept_features", None) is None and n_keep is not None and y is not None:
-            if X.shape[1] > n_keep and len(X) == len(y):
+            group_keys = set(self._feature_metadata.get_features(required_special_types=[S_GROUP_KEY]))
+            ranked = [feature for feature in X.columns if feature not in group_keys]
+            if len(ranked) > n_keep and len(X) == len(y):
                 classification = self.problem_type in (BINARY, MULTICLASS)
-                self._kept_features = top_features_by_f_score(X, y, n_keep, classification=classification)
+                top = set(top_features_by_f_score(X[ranked], y, n_keep, classification=classification))
+                self._kept_features = [feature for feature in X.columns if feature in top or feature in group_keys]
                 self._feature_metadata = self._feature_metadata.keep_features(self._kept_features)
-                logger.log(15, f"\t{self.name}: kept {n_keep} of {X.shape[1]} features (ag.keep_top_features)")
+                logger.log(15, f"\t{self.name}: kept {n_keep} of {len(ranked)} features (ag.keep_top_features)")
         kept = getattr(self, "_kept_features", None)
         return X if kept is None else X[kept]
 
@@ -1663,7 +1668,11 @@ class AbstractModel(ModelBase, Tunable):
 
     #: Whether the model reads features of special type `S_GROUP_KEY` (the group a row belongs to). Such a
     #: feature is row-aligned side information for per-group models, so every other model leaves it out of
-    #: its features (see `_get_valid_features`).
+    #: its features (see `_get_valid_features`). A model that reads it gets the feature in the frames of
+    #: `_fit` and of `_predict`, in a bag as well as alone, and `ag.keep_top_features` keeps it. `group_views`
+    #: adds such a feature, and so does a caller who gives a column of the data this special type in the
+    #: `feature_metadata` of `TabularPredictor.fit`: the column then reaches these models as it is, so its
+    #: values name the same group at fit and at predict.
     uses_group_key: bool = False
 
     def _uses_group_key(self) -> bool:

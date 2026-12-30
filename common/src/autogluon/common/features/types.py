@@ -56,6 +56,7 @@ S_STACK = "stack"
 # Feature that comes from dimensionality reduction
 S_DIMENSIONALITY_REDUCTION = "dimensionality_reduction"
 
-# feature identifies the group a row belongs to, as integer codes within the frame being processed. It carries
-# row-aligned side information for the models that act per group (`group_views`), and every other model ignores it.
+# feature identifies the group a row belongs to. It carries row-aligned side information for the models that
+# read it (`AbstractModel.uses_group_key`), and every other model ignores it. `group_views` writes it as integer
+# codes within the frame being processed; a column the caller gives this type in `feature_metadata` keeps its values.
 S_GROUP_KEY = "group_key"

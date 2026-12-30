@@ -125,7 +125,8 @@ class AuxiliaryParams:
     features. Unlike `max_features`, which skips the model, it reduces the data so the model can fit. The
     feature and cell constraints count the features before the reduction, so the two give two thresholds: keep 500
     features above 500 (`keep_top_features=500`) and skip the model above 10,000 (`max_features=10_000`). A model
-    whose defaults set `max_features` needs it raised to fit wider tables on the kept features."""
+    whose defaults set `max_features` needs it raised to fit wider tables on the kept features. A feature that
+    names a row's group (special type `S_GROUP_KEY`) is not ranked: it stays next to the kept features."""
     subsample_rows: int | None = field(default=None, metadata=_WRAPPER_ONLY)
     """If specified, a fit on more than `subsample_rows` train rows fits on a sample of that many: whole groups when
     the fit gets `groups` (a bag fitted with `groups` passes them), else each class's share of the rows, seeded by
