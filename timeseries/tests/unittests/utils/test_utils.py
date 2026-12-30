@@ -62,3 +62,24 @@ def test_when_computing_time_features_then_all_pandas_frequencies_are_supported(
     freq_str = f"{multiplier}{freq}"
     time_features = get_time_features_for_frequency(freq_str)
     assert all(isinstance(f, Callable) for f in time_features)
+
+
+TIME_FEATURES = sorted(
+    {
+        time_feature
+        for freq in ["QE", "ME", "SME", "W", "D", "h", "min", "s"]
+        for time_feature in get_time_features_for_frequency(to_supported_pandas_freq(freq))
+    },
+    key=lambda time_feature: time_feature.__name__,
+)
+
+
+@pytest.mark.parametrize("time_feature", TIME_FEATURES, ids=lambda time_feature: time_feature.__name__)
+def test_when_computing_time_features_then_values_are_scaled_between_minus_half_and_half(time_feature):
+    # A leap year with 53 ISO weeks and a day at second resolution: each feature takes all of its values
+    index = pd.date_range("2020-01-01", "2020-12-31", freq="D").append(
+        pd.date_range("2021-01-01", periods=24 * 60 * 60, freq="s")
+    )
+    values = time_feature(index)
+    assert np.isclose(values.min(), -0.5)
+    assert np.isclose(values.max(), 0.5)

@@ -16,7 +16,7 @@ def _normalize(values, num: float):
 
 
 def quarter_of_year(index: pd.DatetimeIndex) -> np.ndarray:
-    return _normalize(index.quarter, num=4)
+    return _normalize(index.quarter - 1, num=4)
 
 
 def month_of_year(index: pd.DatetimeIndex) -> np.ndarray:
