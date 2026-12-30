@@ -1,7 +1,6 @@
 import copy
 import datetime
 import tempfile
-import traceback
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Iterable
@@ -651,8 +650,8 @@ def test_when_dataset_split_by_time_then_static_features_are_correct():
     assert right.static_features.equals(SAMPLE_TS_DATAFRAME_STATIC.static_features)
 
 
-@pytest.mark.parametrize("static_feature_index", [ITEM_IDS])
-def test_given_correct_static_feature_index_when_constructing_data_frame_then_error_not_raised(
+@pytest.mark.parametrize("static_feature_index", [ITEM_IDS, [2, 0, 1], [1, 2, 0, 3]])
+def test_given_correct_static_feature_index_when_constructing_data_frame_then_rows_follow_item_order(
     static_feature_index: Iterable[Any],
 ):
     static_features = pd.DataFrame(
@@ -662,10 +661,14 @@ def test_given_correct_static_feature_index_when_constructing_data_frame_then_er
         },
         index=static_feature_index,  # noqa
     )
-    try:
-        TimeSeriesDataFrame(data=SAMPLE_DATAFRAME, static_features=static_features)
-    except Exception as e:  # noqa
-        pytest.fail(f"Exception raised: {str(e)} \n Traceback:\n {traceback.format_exc()}")
+    ts_df = TimeSeriesDataFrame(data=SAMPLE_DATAFRAME, static_features=static_features)
+    # models read static features by position, so rows must be in the order of the item index
+    assert ts_df.static_features.index.equals(ts_df.item_ids)
+    pd.testing.assert_frame_equal(ts_df.static_features, static_features.loc[ts_df.item_ids], check_names=False)
+
+    reversed_df = TimeSeriesDataFrame(SAMPLE_DATAFRAME.iloc[::-1], static_features=static_features)
+    sorted_df = reversed_df.sort_index()
+    assert sorted_df.static_features.index.equals(sorted_df.item_ids)
 
 
 @pytest.mark.parametrize(

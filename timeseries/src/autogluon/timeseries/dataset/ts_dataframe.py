@@ -448,8 +448,9 @@ class TimeSeriesDataFrame(pd.DataFrame):
                     "Following item_ids are missing from the index of static_features: "
                     f"{reprlib.repr(missing_item_ids.to_list())}"
                 )
-            # if provided static features are a strict superset of the item index, we take a subset to ensure consistency
-            if len(value.index.difference(self.item_ids)) > 0:
+            # keep the rows in the same order as the item index (taking a subset if static features contain extra
+            # items), since models read static features by position
+            if not value.index.equals(self.item_ids):
                 value = value.reindex(self.item_ids)
 
         self._static_features = value
