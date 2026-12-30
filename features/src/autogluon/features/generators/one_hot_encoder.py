@@ -78,28 +78,40 @@ class CatToInt:
                 # Filter incorrect pandas RuntimeWarning message
                 # For more details, refer to https://github.com/autogluon/autogluon/pull/4224#issuecomment-2156423410
                 warnings.filterwarnings("ignore", category=RuntimeWarning)
-            return X.to_numpy(dtype=self._dtype, na_value=self.fillna_val, copy=True)
+            arr = X.to_numpy(dtype=self._dtype, na_value=self.fillna_val, copy=True)
+        if np.issubdtype(arr.dtype, np.str_):
+            # Ensure fixed-width unicode arrays can hold infrequent_val without truncation.
+            infreq_dtype = np.min_scalar_type(str(self.infrequent_val))
+            target_dtype = np.promote_types(arr.dtype, infreq_dtype)
+            if arr.dtype != target_dtype:
+                arr = arr.astype(target_dtype)
+        return arr
 
     def _get_dtype_and_fillna(self, X: DataFrame, dtype_buffer=2):
         assert dtype_buffer >= 1, "dtype_buffer must be >= 1 or else fillna_val could be invalid."
         dtype = None
+        has_str = False
         max_val_all = None
         for col in X.columns:
             try:
                 max_val = X[col].dtype.categories.max()
                 min_val = X[col].dtype.categories.min()
-            except:
+            except Exception:
                 max_val = X[col].max()
                 min_val = X[col].min()
-            if isinstance(max_val, str):
-                max_dtype = np.min_scalar_type(max_val)
+            if isinstance(max_val, str) or isinstance(min_val, str):
+                has_str = True
+                continue
+            if isinstance(max_val, (int, np.integer)):
+                max_val = int(max_val)
+            if isinstance(min_val, (int, np.integer)):
+                min_val = int(min_val)
+            if max_val_all is None:
+                max_val_all = max_val
             else:
-                if max_val_all is None:
-                    max_val_all = max_val
-                else:
-                    max_val_all = max(max_val_all, max_val)
-                max_val_with_buffer = max_val + dtype_buffer
-                max_dtype = np.min_scalar_type(max_val_with_buffer)
+                max_val_all = max(max_val_all, max_val)
+            max_val_with_buffer = max_val + dtype_buffer
+            max_dtype = np.min_scalar_type(max_val_with_buffer)
             min_dtype = np.min_scalar_type(min_val)
             cur_dtype = np.promote_types(min_dtype, max_dtype)
 
@@ -111,6 +123,10 @@ class CatToInt:
             fillna_val = 0
         else:
             fillna_val = max_val_all + 1
+        if has_str:
+            # Use variable-width str so pandas infers the full string width at fit and transform time
+            # instead of truncating strings to the lexicographical min/max length.
+            dtype = str
         return dtype, fillna_val
 
 
