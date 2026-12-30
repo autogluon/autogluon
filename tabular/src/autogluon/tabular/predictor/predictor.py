@@ -3350,7 +3350,7 @@ class TabularPredictor:
         was_fit = self.is_fit
         if not was_fit:
             if "train_data" not in kwargs.keys():
-                Exception(
+                raise Exception(
                     "Autogluon is required to be fit or given 'train_data' in order to run 'fit_pseudolabel'."
                     " Autogluon is not fit and 'train_data' was not given"
                 )
@@ -5985,9 +5985,9 @@ class TabularPredictor:
         return True
 
     def _set_hyperparameter_tune_kwargs_in_ag_args(self, hyperparameter_tune_kwargs, ag_args, time_limit):
-        if hyperparameter_tune_kwargs is not None and "hyperparameter_tune_kwargs" not in ag_args:
+        if hyperparameter_tune_kwargs is not None:
             if "hyperparameter_tune_kwargs" in ag_args:
-                AssertionError(
+                raise AssertionError(
                     "hyperparameter_tune_kwargs was specified in both ag_args and in kwargs. Please only specify once."
                 )
             else:
