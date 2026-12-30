@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from typing_extensions import Self
 
-from autogluon.tabular.registry import ag_model_registry as tabular_ag_model_registry
+from autogluon.timeseries.utils.tabular import get_tabular_model_cls
 from autogluon.timeseries.utils.timer import SplitTimer
 
 from .abstract import EnsembleRegressor
@@ -23,7 +23,7 @@ class PerQuantileTabularEnsembleRegressor(EnsembleRegressor):
     ):
         super().__init__()
         self.quantile_levels = quantile_levels
-        model_type = tabular_ag_model_registry.key_to_cls(model_name)
+        model_type = get_tabular_model_cls(model_name)
         model_hyperparameters = model_hyperparameters or {}
         self.mean_model = model_type(
             problem_type="regression",

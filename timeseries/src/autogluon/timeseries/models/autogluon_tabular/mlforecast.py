@@ -12,7 +12,6 @@ from sklearn.base import BaseEstimator
 import autogluon.core as ag
 from autogluon.core.models import AbstractModel as AbstractTabularModel
 from autogluon.features import AutoMLPipelineFeatureGenerator
-from autogluon.tabular.registry import ag_model_registry
 from autogluon.timeseries.dataset import TimeSeriesDataFrame
 from autogluon.timeseries.metrics.abstract import TimeSeriesScorer
 from autogluon.timeseries.metrics.utils import in_sample_squared_seasonal_error
@@ -23,6 +22,7 @@ from autogluon.timeseries.utils.datetime import (
     get_seasonality,
     get_time_features_for_frequency,
 )
+from autogluon.timeseries.utils.tabular import get_tabular_model_cls
 from autogluon.timeseries.utils.warning_filters import set_loggers_level, warning_filter
 
 from .utils import MLF_ITEMID, MLF_TARGET, MLF_TIMESTAMP
@@ -630,7 +630,7 @@ class DirectTabularModel(AbstractMLForecastModel):
         return predictions_df[column_order]
 
     def _create_tabular_model(self, model_name: str, model_hyperparameters: dict[str, Any]) -> TabularModel:
-        model_class = ag_model_registry.key_to_cls(model_name)
+        model_class = get_tabular_model_cls(model_name)
         if self.is_quantile_model:
             problem_type = ag.constants.QUANTILE
             eval_metric = "pinball_loss"
@@ -756,7 +756,7 @@ class RecursiveTabularModel(AbstractMLForecastModel):
         return predictions.reindex(original_item_id_order, level=TimeSeriesDataFrame.ITEMID)
 
     def _create_tabular_model(self, model_name: str, model_hyperparameters: dict[str, Any]) -> TabularModel:
-        model_class = ag_model_registry.key_to_cls(model_name)
+        model_class = get_tabular_model_cls(model_name)
         return TabularModel(
             model_class=model_class,
             model_kwargs={

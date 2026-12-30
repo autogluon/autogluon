@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 
 from autogluon.core.models import AbstractModel
-from autogluon.tabular.registry import ag_model_registry as tabular_ag_model_registry
 from autogluon.timeseries.dataset import TimeSeriesDataFrame
 from autogluon.timeseries.utils.features import CovariateMetadata
+from autogluon.timeseries.utils.tabular import get_tabular_model_cls
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ class GlobalCovariateRegressor(CovariateRegressor):
         include_item_id: bool = False,
     ):
         self.target = target
-        self.model_type = tabular_ag_model_registry.key_to_cls(model_name)
+        self.model_type = get_tabular_model_cls(model_name)
         self.model_name = model_name
         self.model_hyperparameters = model_hyperparameters or {}
         self.refit_during_predict = refit_during_predict

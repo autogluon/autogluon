@@ -62,7 +62,8 @@ class TabularEnsemble(BaseTabularEnsemble):
     ----------------
     model_name : str, default = "CAT"
         Name of the AutoGluon-Tabular model to use for ensemble learning. Model name should be registered
-        in AutoGluon-Tabular model registry.
+        in AutoGluon-Tabular model registry. The default ``"CAT"`` requires CatBoost, an optional dependency
+        installed with ``pip install "autogluon.timeseries[catboost]"``.
     model_hyperparameters : dict, default = {}
         Hyperparameters to pass to the underlying AutoGluon-Tabular model.
     isotonization : str, default = "sort"
@@ -88,9 +89,10 @@ class PerQuantileTabularEnsemble(BaseTabularEnsemble):
 
     Other Parameters
     ----------------
-    model_name : str, default = "GBM"
+    model_name : str, default = "CAT"
         Name of the AutoGluon-Tabular model to use for ensemble learning. Model name should be registered
-        in AutoGluon-Tabular model registry.
+        in AutoGluon-Tabular model registry. The default ``"CAT"`` requires CatBoost, an optional dependency
+        installed with ``pip install "autogluon.timeseries[catboost]"``.
     model_hyperparameters : dict, default = {}
         Hyperparameters to pass to the underlying AutoGluon-Tabular model.
     isotonization : str, default = "sort"
