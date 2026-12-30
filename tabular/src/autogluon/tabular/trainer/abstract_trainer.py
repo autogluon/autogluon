@@ -2830,6 +2830,13 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
             **model_fit_kwargs,
         )
 
+        w_pseudo = None
+        if level == 1 and X_pseudo is not None and self.sample_weight in X_pseudo.columns:
+            # Normalize over all rows the model is fit on. Uses the raw weights, as `sample_weight` is already normalized.
+            w = pd.concat([X[self.sample_weight], X_pseudo[self.sample_weight]]).astype("float64")
+            w = w.values / w.mean()
+            model_fit_kwargs["sample_weight"], w_pseudo = w[: len(X)], w[len(X) :]
+
         # If model is not bagged model and not stacked then pseudolabeled data needs to be incorporated at this level
         # Bagged model does validation on the fit level where as single models do it separately. Hence this if statement
         # is required
@@ -2846,6 +2853,8 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
             logger.log(15, f"{len(X_pseudo)} extra rows of pseudolabeled data added to training set for {model.name}")
             model_fit_kwargs["X"] = X_w_pseudo
             model_fit_kwargs["y"] = y_w_pseudo
+            if w_pseudo is not None:
+                model_fit_kwargs["sample_weight"] = np.concatenate([model_fit_kwargs["sample_weight"], w_pseudo])
         else:
             model_fit_kwargs["X"] = X
             model_fit_kwargs["y"] = y
@@ -2855,6 +2864,8 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
             else:
                 model_fit_kwargs["X_pseudo"] = X_pseudo
                 model_fit_kwargs["y_pseudo"] = y_pseudo
+                if w_pseudo is not None:
+                    model_fit_kwargs["sample_weight_pseudo"] = w_pseudo
 
         exception = None
         try:
