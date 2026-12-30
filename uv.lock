@@ -595,7 +595,7 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "autogluon-core", extra = ["all"] },
-    { name = "catboost" },
+    { name = "catboost", marker = "platform_machine == 'AMD64' or platform_machine == 'aarch64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
     { name = "einops" },
     { name = "einx" },
     { name = "fastai" },
@@ -616,7 +616,7 @@ all = [
     { name = "xgboost-cpu", version = "3.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' and sys_platform != 'darwin'" },
 ]
 catboost = [
-    { name = "catboost" },
+    { name = "catboost", marker = "platform_machine == 'AMD64' or platform_machine == 'aarch64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
 ]
 causilo = [
     { name = "causilo", marker = "python_full_version < '3.13' and sys_platform != 'darwin'" },
@@ -669,7 +669,7 @@ skl2onnx = [
 ]
 tabarena = [
     { name = "autogluon-core", extra = ["all"] },
-    { name = "catboost" },
+    { name = "catboost", marker = "platform_machine == 'AMD64' or platform_machine == 'aarch64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
     { name = "einops" },
     { name = "einx" },
     { name = "fastai" },
@@ -751,9 +751,9 @@ requires-dist = [
     { name = "autogluon-core", extras = ["all"], marker = "extra == 'ray'", editable = "core" },
     { name = "autogluon-core", extras = ["all"], marker = "extra == 'tabarena'", editable = "core" },
     { name = "autogluon-features", editable = "features" },
-    { name = "catboost", marker = "extra == 'all'", specifier = ">=1.2,<1.3" },
-    { name = "catboost", marker = "extra == 'catboost'", specifier = ">=1.2,<1.3" },
-    { name = "catboost", marker = "extra == 'tabarena'", specifier = ">=1.2,<1.3" },
+    { name = "catboost", marker = "(platform_machine == 'AMD64' and extra == 'all') or (platform_machine == 'aarch64' and extra == 'all') or (platform_machine == 'arm64' and extra == 'all') or (platform_machine == 'x86_64' and extra == 'all')", specifier = ">=1.2,<1.3" },
+    { name = "catboost", marker = "(platform_machine == 'AMD64' and extra == 'catboost') or (platform_machine == 'aarch64' and extra == 'catboost') or (platform_machine == 'arm64' and extra == 'catboost') or (platform_machine == 'x86_64' and extra == 'catboost')", specifier = ">=1.2,<1.3" },
+    { name = "catboost", marker = "(platform_machine == 'AMD64' and extra == 'tabarena') or (platform_machine == 'aarch64' and extra == 'tabarena') or (platform_machine == 'arm64' and extra == 'tabarena') or (platform_machine == 'x86_64' and extra == 'tabarena')", specifier = ">=1.2,<1.3" },
     { name = "causilo", marker = "python_full_version < '3.13' and sys_platform != 'darwin' and extra == 'causilo'", specifier = ">=1.0.2,<1.1" },
     { name = "causilo", marker = "python_full_version < '3.13' and sys_platform != 'darwin' and extra == 'tests'", specifier = ">=1.0.2,<1.1" },
     { name = "einops", marker = "extra == 'all'", specifier = ">=0.7,<0.9" },
