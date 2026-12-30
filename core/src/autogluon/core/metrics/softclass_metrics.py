@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 EPS = 1e-10  # clipping threshold to prevent NaN
 
 
-def _soft_log_loss(true_probs, predicted_probs):
+def _soft_log_loss(true_probs, predicted_probs, sample_weight=None):
     """Both args must be 2D pandas/numpy arrays"""
     true_probs = np.array(true_probs)
     predicted_probs = np.array(predicted_probs)
@@ -24,8 +24,8 @@ def _soft_log_loss(true_probs, predicted_probs):
     predicted_probs = np.clip(predicted_probs, a_min=EPS, a_max=None)  # clip 0s to avoid NaN
     true_probs = true_probs / true_probs.sum(axis=1, keepdims=1)  # renormalize
     predicted_probs = predicted_probs / predicted_probs.sum(axis=1, keepdims=1)
-    loss = -(np.log(predicted_probs) * true_probs).sum(axis=1).mean()
-    return loss
+    loss = -(np.log(predicted_probs) * true_probs).sum(axis=1)
+    return np.average(loss, weights=sample_weight)
 
 
 # Score for soft-classification (with soft, probabilistic labels):
