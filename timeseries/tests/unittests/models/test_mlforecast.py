@@ -69,6 +69,11 @@ def test_when_covariates_and_features_present_then_train_and_val_dfs_have_correc
     assert train_df.shape == (expected_num_train_rows, expected_num_features)
     assert val_df.shape == (expected_num_val_rows, expected_num_features)
 
+    # max_num_samples limits the training rows, the last rows of each item are still used for validation
+    train_df_subsampled, val_df_subsampled = model._generate_train_val_dfs(data, max_num_samples=10)
+    pd.testing.assert_frame_equal(val_df_subsampled, val_df)
+    assert train_df_subsampled.shape == (10, expected_num_features)
+
 
 def test_when_many_real_covariates_present_then_no_performance_warning_is_raised(
     temp_model_path, mlforecast_model_class
