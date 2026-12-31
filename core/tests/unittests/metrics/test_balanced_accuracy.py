@@ -52,3 +52,54 @@ def test_balanced_accuracy_matches_sklearn_when_all_classes_are_present(seed):
         y_pred = np.where(rng.random(200) < 0.7, y_true, rng.integers(0, num_classes, size=200))
         expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred)
         assert balanced_accuracy(y_true, y_pred) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_balanced_accuracy_sample_weight_matches_sklearn(seed):
+    rng = np.random.default_rng(seed)
+    for num_classes in [2, 4]:
+        y_true = rng.integers(0, num_classes, size=200)
+        y_pred = np.where(rng.random(200) < 0.7, y_true, rng.integers(0, num_classes, size=200))
+        sample_weight = rng.uniform(0.0, 5.0, size=200)
+        expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=sample_weight)
+        assert balanced_accuracy(y_true, y_pred, sample_weight=sample_weight) == pytest.approx(expected)
+
+
+def test_balanced_accuracy_sample_weight_issue_repro():
+    y_true = np.array([0, 0, 0, 1, 1, 2])
+    y_pred = np.array([0, 1, 0, 1, 0, 2])
+    w = np.array([1.0, 3.0, 1.0, 1.0, 2.0, 1.0])
+    expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=w)
+    assert balanced_accuracy(y_true, y_pred, sample_weight=w) == pytest.approx(expected)
+
+
+def test_balanced_accuracy_sample_weight_zero_weight_class_excluded():
+    y_true = np.array([0, 0, 1, 1, 2, 2])
+    y_pred = np.array([0, 1, 1, 1, 0, 0])
+    w = np.array([1.0, 1.0, 1.0, 1.0, 0.0, 0.0])
+    with pytest.warns(UserWarning, match="y_pred contains classes not in y_true"):
+        expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=w)
+    assert balanced_accuracy(y_true, y_pred, sample_weight=w) == pytest.approx(expected)
+
+
+def test_balanced_accuracy_sample_weight_tiny_weights():
+    y_true = np.array([0, 0, 1, 1])
+    y_pred = np.array([0, 1, 1, 1])
+    w = np.array([1e-20, 1e-20, 1e-20, 1e-20])
+    expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=w)
+    assert balanced_accuracy(y_true, y_pred, sample_weight=w) == pytest.approx(expected)
+
+
+def test_balanced_accuracy_sample_weight_mismatched_length_raises():
+    with pytest.raises(ValueError, match="inconsistent numbers of samples"):
+        balanced_accuracy(np.array([0, 1]), np.array([0, 1]), sample_weight=np.array([1.0]))
+
+
+def test_balanced_accuracy_sample_weight_all_zero_raises():
+    y_true = np.array([0, 1, 0, 1])
+    y_pred = np.array([0, 1, 1, 0])
+    w = np.zeros(4)
+    with pytest.raises(ValueError, match="at least one non-zero number"):
+        balanced_accuracy(y_true, y_pred, sample_weight=w)
+    with pytest.raises(ValueError, match="at least one non-zero number"):
+        sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=w)
