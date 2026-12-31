@@ -15,11 +15,16 @@ import pytest
 
 from autogluon.common import space
 from autogluon.common.utils.log_utils import verbosity2loglevel
+from autogluon.tabular.models import CatBoostModel
+from autogluon.timeseries.configs.hyperparameter_presets import get_hyperparameter_presets
 from autogluon.timeseries.dataset import TimeSeriesDataFrame
 from autogluon.timeseries.metrics import DEFAULT_METRIC_NAME, MASE
 from autogluon.timeseries.models import DeepARModel, SimpleFeedForwardModel
 from autogluon.timeseries.models.ensemble import GreedyEnsemble
+from autogluon.timeseries.models.registry import ModelRegistry
 from autogluon.timeseries.predictor import TimeSeriesPredictor
+from autogluon.timeseries.regressor import GlobalCovariateRegressor
+from autogluon.timeseries.utils.tabular import get_tabular_model_cls
 
 from .common import (
     DATAFRAME_WITH_COVARIATES,
@@ -524,6 +529,26 @@ def test_when_fast_training_preset_used_then_warning_logged_and_falls_back_to_me
         assert any("fast_training" in str(call) and "deprecated" in str(call) for call in mock_warning.call_args_list)
         # medium_quality uses the "light" hyperparameter preset
         assert mock_learner_fit.call_args[1]["hyperparameters"] == "light"
+
+
+@pytest.mark.parametrize("preset", list(get_hyperparameter_presets()))
+def test_hyperparameter_presets_do_not_use_catboost(preset):
+    # CatBoost is an optional dependency of autogluon.timeseries, so the presets must work without it
+    for alias, configs in get_hyperparameter_presets()[preset].items():
+        model_cls = ModelRegistry.get_model_class(alias)
+        for config in configs if isinstance(configs, list) else [configs]:
+            config = {k: v for k, v in config.items() if k != "ag_args"}
+            hyperparameters = model_cls(hyperparameters=config).get_hyperparameters()
+            tabular_model_classes = []
+            if hyperparameters.get("model_name") is not None:
+                tabular_model_classes.append(get_tabular_model_cls(hyperparameters["model_name"]))
+            covariate_regressor = hyperparameters.get("covariate_regressor")
+            if isinstance(covariate_regressor, str):
+                tabular_model_classes.append(GlobalCovariateRegressor(covariate_regressor).model_type)
+            elif isinstance(covariate_regressor, dict):
+                tabular_model_classes.append(GlobalCovariateRegressor(**covariate_regressor).model_type)
+            for tabular_model_cls in tabular_model_classes:
+                assert not issubclass(tabular_model_cls, CatBoostModel), f"{alias} in {preset!r} uses CatBoost"
 
 
 def test_when_all_train_time_series_contain_only_nans_then_exception_is_raised(temp_model_path):

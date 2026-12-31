@@ -35,7 +35,10 @@ extras_require = {
         "lightgbm>=4.0,<4.8",  # <{N+1} upper cap, where N is the latest released minor version
     ],
     "catboost": [
-        "catboost>=1.2,<1.3",
+        # Only these architectures have CatBoost wheels; elsewhere (s390x, ppc64le, Windows ARM64) the sdist build fails.
+        # `==` per value because `in` in a PEP 508 marker matches substrings.
+        "catboost>=1.2,<1.3; platform_machine == 'x86_64' or platform_machine == 'AMD64'"
+        " or platform_machine == 'aarch64' or platform_machine == 'arm64'",
     ],
     "xgboost": [
         # The CPU-only build. The default `xgboost` wheel depends on `nvidia-nccl-cu12` while

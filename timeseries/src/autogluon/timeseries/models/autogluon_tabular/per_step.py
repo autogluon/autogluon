@@ -15,10 +15,10 @@ from autogluon.common.utils.pandas_utils import get_approximate_df_mem_usage
 from autogluon.common.utils.resource_utils import ResourceManager
 from autogluon.core.constants import QUANTILE, REGRESSION
 from autogluon.tabular.models import AbstractModel as AbstractTabularModel
-from autogluon.tabular.registry import ag_model_registry
 from autogluon.timeseries import TimeSeriesDataFrame
 from autogluon.timeseries.models.abstract import AbstractTimeSeriesModel
 from autogluon.timeseries.utils.datetime import get_lags_for_frequency, get_time_features_for_frequency
+from autogluon.timeseries.utils.tabular import get_tabular_model_cls
 from autogluon.timeseries.utils.warning_filters import set_loggers_level, warning_filter
 
 from .utils import MLF_ITEMID, MLF_TARGET, MLF_TIMESTAMP
@@ -64,7 +64,7 @@ class PerStepTabularModel(AbstractTimeSeriesModel):
     model_name : str, default = "CAT"
         Name of the tabular regression model. See ``autogluon.tabular.registry.ag_model_registry`` or
         `the documentation <https://auto.gluon.ai/stable/api/autogluon.tabular.models.html>`_ for the list of available
-        tabular models.
+        tabular models. ``"CAT"`` requires ``pip install "autogluon.timeseries[catboost]"``.
     model_hyperparameters : dict[str, Any], optional
         Hyperparameters passed to the tabular regression model.
     validation_fraction : float or None, default = 0.1
@@ -344,7 +344,7 @@ class PerStepTabularModel(AbstractTimeSeriesModel):
         self._date_features = date_features
 
         model_name = model_params["model_name"]
-        self._model_cls = ag_model_registry.key_to_cls(model_name)
+        self._model_cls = get_tabular_model_cls(model_name)
         model_hyperparameters = model_params["model_hyperparameters"]
         # User-provided n_jobs takes priority over the automatic estimate
         if model_params.get("n_jobs") is not None:

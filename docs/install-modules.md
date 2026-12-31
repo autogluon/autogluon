@@ -24,6 +24,8 @@ AutoGluon is modularized into [sub-modules](https://packaging.python.org/guides/
 - `autogluon.multimodal` - functionality for image, text, and multimodal problems. Focus on deep learning models.
     - To try object detection functionality using `MultiModalPredictor`, please install additional dependencies via `pip install "setuptools<82" openmim`, `pip install "mmcv==2.1.0" --no-build-isolation`, `pip install "mmdet==3.2.0"` and `pip install pycocotools`. Note that Windows users should also install `pycocotools` by: `pip install pycocotools-windows`, but it only supports python 3.6/3.7/3.8.
 - `autogluon.timeseries` - only functionality for time series data (TimeSeriesPredictor).
+    - CatBoost is optional and not used by any preset. To use `model_name="CAT"`, install it with `pip install "autogluon.timeseries[catboost]"`.
+    - `autogluon.timeseries[all]` and the full `autogluon` package include CatBoost.
 - `autogluon.common` - helper functionality. Not useful standalone.
 - `autogluon.core` - only core functionality (Searcher/Scheduler) useful for hyperparameter tuning of arbitrary code/models.
 - `autogluon.features` - only functionality for feature generation / feature preprocessing pipelines (primarily related to Tabular data).

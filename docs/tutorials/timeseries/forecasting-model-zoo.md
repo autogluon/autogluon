@@ -344,7 +344,8 @@ Deep learning models pretrained on large time series datasets, able to perform z
 
 - **covariate_regressor** *({"LR", "GBM", "CAT", "XGB", "RF", None}, default = None)* - If provided, the chosen tabular
    regression model will be fit on the known covariates & static features to predict the target column at the same time
-   step.
+   step. `"CAT"` requires CatBoost, an optional dependency installed with
+   `pip install "autogluon.timeseries[catboost]"`.
 
    The predictions of the regression model will be subtracted from the target column, and the forecasting model will
    be used to forecast the residuals.
