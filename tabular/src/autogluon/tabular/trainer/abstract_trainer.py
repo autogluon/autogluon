@@ -5257,6 +5257,7 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
             augment_args (dict): args passed into the augmentation function corresponding to augment_method.
             augmented_sample_weight (float): Nonnegative value indicating how much to weight augmented samples. This is only considered if sample_weight was initially specified in Predictor.
         """
+        deadline = None if time_limit is None else time.monotonic() + time_limit
         if verbosity is None:
             verbosity = self.verbosity
 
@@ -5292,11 +5293,6 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
             )
 
         y_val_og = y_val.copy()
-        og_bagged_mode = self.bagged_mode
-        og_verbosity = self.verbosity
-        self.bagged_mode = False  # turn off bagging
-        self.verbosity = verbosity  # change verbosity for distillation
-
         if self.sample_weight is not None:
             X, w = extract_column(X, self.sample_weight)
 
@@ -5320,6 +5316,10 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
         if teacher_preds in ["onehot", "soft"]:
             y = format_distillation_labels(y, self.problem_type, self.num_classes)
             y_val = format_distillation_labels(y_val, self.problem_type, self.num_classes)
+
+        if deadline is not None and time.monotonic() >= deadline:
+            logger.warning("Time limit reached before teacher predictions. Skipping student training.")
+            return []
 
         if augment_method is None and augmentation_data is None:
             if teacher_preds == "hard":
@@ -5350,13 +5350,18 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
                 else:
                     y = pd.Series(y)
         else:
-            X_aug = augment_data(
-                X=X,
-                feature_metadata=self.feature_metadata,
-                augmentation_data=augmentation_data,
-                augment_method=augment_method,
-                augment_args=augment_args,
-            )
+            try:
+                X_aug = augment_data(
+                    X=X,
+                    feature_metadata=self.feature_metadata,
+                    augmentation_data=augmentation_data,
+                    augment_method=augment_method,
+                    augment_args=augment_args,
+                    deadline=deadline,
+                )
+            except TimeLimitExceeded:
+                logger.warning("Time limit reached during data augmentation. Skipping student training.")
+                return []
             if len(X_aug) > 0:
                 if teacher_preds == "hard":
                     y_aug = pd.Series(self.predict(X_aug, model=teacher))
@@ -5389,6 +5394,17 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
         hyperparameters = self._process_hyperparameters(
             hyperparameters=hyperparameters
         )  # TODO: consider exposing ag_args_fit, excluded_model_types as distill() arguments.
+        if deadline is not None:
+            time_limit = deadline - time.monotonic()
+            if time_limit <= 0:
+                logger.warning("Time limit reached while preparing distillation data. Skipping student training.")
+                return []
+
+        og_bagged_mode = self.bagged_mode
+        og_verbosity = self.verbosity
+        self.bagged_mode = False  # turn off bagging
+        self.verbosity = verbosity  # change verbosity for distillation
+
         if teacher_preds is not None and teacher_preds != "hard" and self.problem_type != REGRESSION:
             self._regress_preds_asprobas = True
 
@@ -5408,7 +5424,7 @@ class AbstractTabularTrainer(AbstractTrainer[AbstractModel]):
             X_val=X_val,
             y_val=y_val,
             hyperparameters=hyperparameters,
-            time_limit=time_limit,  # FIXME: Also limit augmentation time
+            time_limit=time_limit,
             name_suffix=name_suffix,
             core_kwargs=core_kwargs,
             aux_kwargs=aux_kwargs,
