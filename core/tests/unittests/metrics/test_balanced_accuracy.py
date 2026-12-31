@@ -5,9 +5,9 @@ import sklearn
 from autogluon.core.metrics import balanced_accuracy
 
 
-def _sklearn_balanced_accuracy(y_true, y_pred) -> float:
+def _sklearn_balanced_accuracy(y_true, y_pred, sample_weight=None) -> float:
     with pytest.warns(UserWarning, match="y_pred contains classes not in y_true"):
-        return sklearn.metrics.balanced_accuracy_score(y_true, y_pred)
+        return sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=sample_weight)
 
 
 def test_balanced_accuracy_ignores_predicted_classes_absent_from_y_true():
@@ -45,10 +45,36 @@ def test_balanced_accuracy_binary_single_class_y_true_matches_sklearn(y_true, y_
 
 
 @pytest.mark.parametrize("seed", range(5))
-def test_balanced_accuracy_matches_sklearn_when_all_classes_are_present(seed):
+@pytest.mark.parametrize("weighted", [False, True])
+def test_balanced_accuracy_matches_sklearn_when_all_classes_are_present(seed, weighted):
     rng = np.random.default_rng(seed)
     for num_classes in [2, 4]:
         y_true = rng.integers(0, num_classes, size=200)
         y_pred = np.where(rng.random(200) < 0.7, y_true, rng.integers(0, num_classes, size=200))
-        expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred)
-        assert balanced_accuracy(y_true, y_pred) == pytest.approx(expected)
+        sample_weight = rng.uniform(0.5, 3, size=len(y_true)) if weighted else None
+        expected = sklearn.metrics.balanced_accuracy_score(y_true, y_pred, sample_weight=sample_weight)
+        assert balanced_accuracy(y_true, y_pred, sample_weight=sample_weight) == pytest.approx(expected)
+
+
+def test_balanced_accuracy_excludes_classes_with_zero_total_weight():
+    y_true = np.array([0, 0, 1, 1, 2, 2])
+    y_pred = np.array([0, 1, 1, 2, 0, 2])
+    sample_weight = np.array([1, 2, 1, 4, 0, 0])
+
+    expected = _sklearn_balanced_accuracy(y_true, y_pred, sample_weight=sample_weight)
+    assert balanced_accuracy(y_true, y_pred, sample_weight=sample_weight) == pytest.approx(expected)
+
+
+def test_balanced_accuracy_multilabel_uses_one_weight_per_observation():
+    y_true = np.array([[0, 1], [0, 0], [1, 1], [1, 0]])
+    y_pred = np.array([[1, 1], [0, 1], [1, 0], [0, 0]])
+    sample_weight = np.array([1, 4, 2, 1])
+
+    expected = np.mean(
+        [
+            sklearn.metrics.balanced_accuracy_score(true, pred, sample_weight=sample_weight)
+            for true, pred in zip(y_true.T, y_pred.T)
+        ]
+    )
+    assert balanced_accuracy(y_true, y_pred, sample_weight=sample_weight) == pytest.approx(expected)
+    assert balanced_accuracy(y_true, y_pred, sample_weight=sample_weight * 1e-20) == pytest.approx(expected)
