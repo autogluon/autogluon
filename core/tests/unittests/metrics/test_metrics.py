@@ -6,7 +6,7 @@ import pytest
 import sklearn
 
 from autogluon.core.constants import BINARY, MULTICLASS, QUANTILE, REGRESSION
-from autogluon.core.metrics import METRICS, Scorer, get_metric, make_scorer, rmse_func
+from autogluon.core.metrics import METRICS, Scorer, get_metric, make_scorer, rmse_func, smape_func
 
 METRICS_NEEDS_CLASS = {}
 METRICS_NEEDS_PROBA = {}
@@ -459,3 +459,19 @@ def test_get_metric_raw_callable_fails_fast():
 
     # Valid: `metric=None` means "use the default" and must keep passing through.
     assert get_metric(None, problem_type=REGRESSION, metric_type="eval_metric") is None
+
+
+def test_smape_sample_weight():
+    """Weighted smape is the weighted mean of the per-sample terms; without
+    sample_weight support the weights were silently ignored in evaluation."""
+    y_true = np.array([0.0, 1.0, 2.0, 3.0])
+    y_pred = np.array([0.0, 2.0, 2.0, 1.0])
+    sample_weight = np.array([1.0, 1.0, 1.0, 10.0])
+    terms = np.abs(y_pred - y_true) / np.maximum(np.abs(y_true) + np.abs(y_pred), np.finfo(np.float64).eps)
+    assert np.isclose(smape_func(y_true, y_pred), terms.mean())
+    assert np.isclose(
+        smape_func(y_true, y_pred, sample_weight=sample_weight), np.average(terms, weights=sample_weight)
+    )
+    # Through the Scorer, as compute_metric calls it with weight_evaluation.
+    scorer = get_metric("smape")
+    assert np.isclose(scorer(y_true, y_pred, sample_weight=sample_weight), -np.average(terms, weights=sample_weight))

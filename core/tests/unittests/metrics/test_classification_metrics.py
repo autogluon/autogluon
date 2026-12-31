@@ -261,3 +261,12 @@ def test_quadratic_kappa():
     preds = np.array([[0.8, 0.1, 0.1], [0.7, 0.1, 0.2], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]])
     value = quadratic_kappa(actuals, preds)
     assert value == 0.25
+
+    # sample_weight must be honored (it was previously rejected, so weighted
+    # evaluation silently fell back to the unweighted score).
+    actuals = np.array([0, 1, 2, 2])
+    preds = np.array([0, 2, 2, 1])
+    sample_weight = np.array([1.0, 1.0, 1.0, 10.0])
+    expected = sklearn.metrics.cohen_kappa_score(actuals, preds, weights="quadratic", sample_weight=sample_weight)
+    assert quadratic_kappa(actuals, preds, sample_weight=sample_weight) == expected
+    assert quadratic_kappa(actuals, preds) != expected
