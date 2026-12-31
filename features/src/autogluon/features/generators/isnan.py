@@ -48,11 +48,12 @@ class IsNanFeatureGenerator(AbstractFeatureGenerator):
     def _transform(self, X: DataFrame) -> DataFrame:
         is_nan_features = dict()
         for feature in self.features_in:
-            if feature in self._null_feature_map:
-                null_val = self._null_feature_map[feature]
-                is_nan_features["__nan__." + feature] = (X[feature] == null_val).astype(np.uint8)
+            null_val = self._null_feature_map.get(feature, np.nan)
+            if isinstance(null_val, (float, np.floating)) and np.isnan(null_val):
+                is_null = X[feature].isna()
             else:
-                is_nan_features["__nan__." + feature] = X[feature].isnull().astype(np.uint8)
+                is_null = (X[feature] == null_val).fillna(False)
+            is_nan_features["__nan__." + feature] = is_null.astype(np.uint8)
         return pd.DataFrame(is_nan_features, index=X.index)
 
     @staticmethod
