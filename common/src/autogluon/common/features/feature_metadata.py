@@ -344,13 +344,12 @@ class FeatureMetadata:
             metadata = self
         else:
             metadata = self.copy()
-        before_len = len(metadata.type_map_raw.keys())
-        metadata.type_map_raw = {rename_map.get(key, key): val for key, val in metadata.type_map_raw.items()}
-        after_len = len(metadata.type_map_raw.keys())
-        if before_len != after_len:
+        renamed_type_map_raw = {rename_map.get(key, key): val for key, val in metadata.type_map_raw.items()}
+        if len(renamed_type_map_raw) != len(metadata.type_map_raw):
             raise AssertionError(
                 "key names conflicted during renaming. Do not rename features to exist feature names."
             )
+        metadata.type_map_raw = renamed_type_map_raw
         for dtype in metadata.type_group_map_special:
             metadata.type_group_map_special[dtype] = [
                 rename_map.get(feature, feature) for feature in metadata.type_group_map_special[dtype]

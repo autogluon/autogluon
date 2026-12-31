@@ -128,6 +128,16 @@ def test_feature_metadata(data_helper):
     assert feature_metadata_recombined_full.to_dict(inverse=True) == expected_feature_metadata_recombined_full_full
 
 
+def test_conflicting_inplace_rename_preserves_feature_metadata():
+    metadata = FeatureMetadata(type_map_raw={"x": "object", "y": "int"}, type_group_map_special={"text": ["x"]})
+    before = metadata.to_dict()
+
+    with pytest.raises(AssertionError, match="key names conflicted"):
+        metadata.rename_features({"x": "y"}, inplace=True)
+
+    assert metadata.to_dict() == before
+
+
 def test_feature_metadata_get_features():
     type_map_raw = dict(
         a="1",
