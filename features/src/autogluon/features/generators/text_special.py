@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import List, Tuple
 
 import numpy as np
@@ -151,7 +152,7 @@ class TextSpecialFeatureGenerator(AbstractFeatureGenerator):
         )
 
         for symbol in symbols:
-            symbol_count = X_str.str.count("\\" + symbol)
+            symbol_count = X_str.str.count(re.escape(symbol))
             X_dict[fn[symbol]["count"]] = symbol_count.to_numpy(dtype=np.uint32)
             X_dict[fn[symbol]["ratio"]] = (
                 symbol_count.divide(char_count, fill_value=0.0).fillna(0.0).to_numpy(dtype=np.float32)
