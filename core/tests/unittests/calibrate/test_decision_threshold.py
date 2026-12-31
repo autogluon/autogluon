@@ -93,6 +93,21 @@ def test_calibrate_decision_threshold_select_closer_to_0_5():
     assert decision_threshold == 0.247
 
 
+@pytest.mark.parametrize(
+    ("thresholds", "probabilities", "expected"),
+    [([0.0, 0.5], [0.15, 0.35], 0.25), ([0.5, 1.0], [0.65, 0.8], 0.75)],
+)
+def test_calibrate_decision_threshold_refines_toward_neighbor(thresholds, probabilities, expected):
+    decision_threshold = calibrate_decision_threshold(
+        y=np.array([0, 1]),
+        y_pred_proba=np.array(probabilities),
+        metric=lambda y, y_pred: np.mean(y == y_pred),
+        decision_thresholds=thresholds,
+        secondary_decision_thresholds=1,
+    )
+    assert decision_threshold == expected
+
+
 def test_calibrate_decision_threshold_proba_metric_0_5():
     """Test that non-pred metrics will always return 0.5"""
     y, y_pred_proba = _get_sample_data()
