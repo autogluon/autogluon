@@ -595,9 +595,10 @@ class TimeSeriesDataFrame(pd.DataFrame):
             Data frame containing time series after the ``cutoff_time`` (include ``cutoff_time``).
         """
 
-        nanosecond_before_cutoff = cutoff_time - pd.Timedelta(nanoseconds=1)
-        data_before = self.loc[(slice(None), slice(None, nanosecond_before_cutoff)), :]
-        data_after = self.loc[(slice(None), slice(cutoff_time, None)), :]
+        timestamps = self.index.get_level_values(self.TIMESTAMP)
+        cutoff_time = pd.Timestamp(cutoff_time)
+        data_before = self.loc[timestamps < cutoff_time]
+        data_after = self.loc[timestamps >= cutoff_time]
         before = TimeSeriesDataFrame(data_before, static_features=self.static_features)
         after = TimeSeriesDataFrame(data_after, static_features=self.static_features)
         return before, after
@@ -763,9 +764,9 @@ class TimeSeriesDataFrame(pd.DataFrame):
         if end_time < start_time:
             raise ValueError(f"end_time {end_time} is earlier than start_time {start_time}")
 
-        nanosecond_before_end_time = end_time - pd.Timedelta(nanoseconds=1)
+        timestamps = self.index.get_level_values(self.TIMESTAMP)
         return TimeSeriesDataFrame(
-            self.loc[(slice(None), slice(start_time, nanosecond_before_end_time)), :],
+            self.loc[(timestamps >= pd.Timestamp(start_time)) & (timestamps < pd.Timestamp(end_time))],
             static_features=self.static_features,
         )
 

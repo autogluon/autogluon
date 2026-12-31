@@ -130,7 +130,7 @@ def test_from_data_frame():
     "split_time_stamp, left_items, left_datetimes, left_targets, right_items, right_datetimes, right_targets",
     [
         (
-            pd.Timestamp("01-03-2019"),  # type: ignore
+            datetime.datetime(2019, 1, 3),
             ITEM_IDS,
             tuple(pd.date_range(START_TIMESTAMP, periods=2)),
             [0.0, 1.0, 3.0, 4.0, 6.0, 7.0],
@@ -173,13 +173,18 @@ def test_split_by_time(
     pd.testing.assert_frame_equal(left, left_true)
     pd.testing.assert_frame_equal(right, right_true)
 
+    # items that are not in sorted order keep their order
+    left, right = SAMPLE_TS_DATAFRAME.loc[ITEM_IDS[::-1]].split_by_time(split_time_stamp)
+    pd.testing.assert_frame_equal(left, left_true.loc[left_items[::-1]])
+    pd.testing.assert_frame_equal(right, right_true.loc[right_items[::-1]])
+
 
 @pytest.mark.parametrize(
     "start_timestamp, end_timestamp, item_ids, datetimes, targets",
     [
         (
             START_TIMESTAMP,
-            END_TIMESTAMP,
+            END_TIMESTAMP.to_pydatetime(),
             ITEM_IDS,
             tuple(pd.date_range(START_TIMESTAMP, periods=1)),
             [0.0, 3.0, 6.0],
@@ -211,6 +216,10 @@ def test_slice_by_time(start_timestamp, end_timestamp, item_ids, datetimes, targ
     new_tsdf = SAMPLE_TS_DATAFRAME.slice_by_time(start_timestamp, end_timestamp)
     ts_df = _build_ts_dataframe(item_ids, datetimes, targets)
     pd.testing.assert_frame_equal(new_tsdf, ts_df)
+
+    # items that are not in sorted order keep their order
+    new_tsdf = SAMPLE_TS_DATAFRAME.loc[ITEM_IDS[::-1]].slice_by_time(start_timestamp, end_timestamp)
+    pd.testing.assert_frame_equal(new_tsdf, ts_df.loc[item_ids[::-1]])
 
 
 @pytest.mark.parametrize(
