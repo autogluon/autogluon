@@ -383,13 +383,13 @@ class DefaultLearner(AbstractTabularLearner):
 
         self.cleaner = Cleaner.construct(problem_type=self.problem_type, label=self.label, threshold=self.threshold)
         X = self.cleaner.fit_transform(X)  # TODO: Consider merging cleaner into label_cleaner
-        X, y = self.extract_label(X)
+        X, y_original = self.extract_label(X)
         self.label_cleaner = LabelCleaner.construct(
-            problem_type=self.problem_type, y=y, y_uncleaned=y_uncleaned, positive_class=self._positive_class
+            problem_type=self.problem_type, y=y_original, y_uncleaned=y_uncleaned, positive_class=self._positive_class
         )
-        y = self.label_cleaner.transform(y)
+        y = self.label_cleaner.transform(y_original)
         X = self.set_predefined_weights(X, y)
-        X, w = extract_column(X, self.sample_weight)
+        X, w = self._extract_weights(X, y_original)
         structure_splits = None
         structure_holdout = None
         if validation_structure is not None and num_bag_folds < 2 and X_val is None:
@@ -410,7 +410,8 @@ class DefaultLearner(AbstractTabularLearner):
             )
             if holdout_split is not None:
                 train_idx, val_idx = holdout_split
-                structure_holdout = (X.iloc[val_idx].copy(), y.iloc[val_idx].copy())
+                w_holdout = None if w is None else w.iloc[val_idx].copy()
+                structure_holdout = (X.iloc[val_idx].copy(), y.iloc[val_idx].copy(), w_holdout)
                 X, y = X.iloc[train_idx].copy(), y.iloc[train_idx].copy()
                 if w is not None:
                     w = w.iloc[train_idx].copy()
@@ -440,7 +441,8 @@ class DefaultLearner(AbstractTabularLearner):
                 )
                 if bag_holdout_split is not None:
                     train_idx, val_idx = bag_holdout_split
-                    structure_holdout = (X.iloc[val_idx].copy(), y.iloc[val_idx].copy())
+                    w_holdout = None if w is None else w.iloc[val_idx].copy()
+                    structure_holdout = (X.iloc[val_idx].copy(), y.iloc[val_idx].copy(), w_holdout)
                     X, y = X.iloc[train_idx].copy(), y.iloc[train_idx].copy()
                     if w is not None:
                         w = w.iloc[train_idx].copy()
@@ -478,7 +480,7 @@ class DefaultLearner(AbstractTabularLearner):
             # Already label-cleaned (carved off the cleaned frame above), so it skips the cleaner
             # transform and is handed to the trainer directly -- as its bag-holdout when bagging,
             # or as its validation data on the non-bagged path.
-            X_val, y_val = structure_holdout
+            X_val, y_val, w_val = structure_holdout
         X_test, y_test, w_test, _ = self._apply_cleaner_transform(
             X=X_test,
             y_uncleaned=y_uncleaned,
@@ -701,10 +703,10 @@ class DefaultLearner(AbstractTabularLearner):
                 w = None
                 holdout_frac = holdout_frac_og
             else:
-                X, y = self.extract_label(X)
-                y = self.label_cleaner.transform(y)
+                X, y_original = self.extract_label(X)
+                y = self.label_cleaner.transform(y_original)
                 X = self.set_predefined_weights(X, y)
-                X, w = extract_column(X, self.sample_weight)
+                X, w = self._extract_weights(X, y_original, require_positive=self.weight_evaluation)
         else:
             y = None
             w = None
