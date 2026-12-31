@@ -102,13 +102,15 @@ def balanced_accuracy(solution, prediction):
     return np.mean(bac)  # average over all classes
 
 
-def pac(solution, prediction):
+def pac(solution, prediction, sample_weight=None):
     """
     Probabilistic Accuracy based on log_loss metric.
     We assume the solution is in {0, 1} and prediction in [0, 1].
     Otherwise, run normalize_array.
     :param solution:
     :param prediction:
+    :param sample_weight: optional per-sample weights; the log loss and the
+        prior (base) log loss are their weighted means.
     :param task:
     :return:
     """
@@ -175,11 +177,11 @@ def pac(solution, prediction):
             # Bounding of predictions to avoid log(0),1/0,...
         prediction = np.minimum(1 - eps, np.maximum(eps, prediction))
         # Compute the log loss
-        pos_class_log_loss = -np.mean(solution * np.log(prediction), axis=0)
+        pos_class_log_loss = -np.average(solution * np.log(prediction), axis=0, weights=sample_weight)
         if (task != "multiclass") or (label_num == 1):
             # The multi-label case is a bunch of binary problems.
             # The second class is the negative class for each column.
-            neg_class_log_loss = -np.mean((1 - solution) * np.log(1 - prediction), axis=0)
+            neg_class_log_loss = -np.average((1 - solution) * np.log(1 - prediction), axis=0, weights=sample_weight)
             log_loss = pos_class_log_loss + neg_class_log_loss
             # Each column is an independent problem, so we average.
             # The probabilities in one line do not add up to one.
@@ -270,12 +272,9 @@ def pac(solution, prediction):
 
     solution, prediction = normalize_array(solution, prediction.copy())
 
-    sample_num, _ = solution.shape
-
     eps = 1e-7
     # Compute the base log loss (using the prior probabilities)
-    pos_num = 1.0 * np.sum(solution, axis=0, dtype=float)  # float conversion!
-    frac_pos = pos_num / sample_num  # prior proba of positive class
+    frac_pos = np.average(solution, axis=0, weights=sample_weight)  # prior proba of positive class
     the_base_log_loss = prior_log_loss(frac_pos, y_type)
     the_log_loss = log_loss(solution, prediction, y_type)
 

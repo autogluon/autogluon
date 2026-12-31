@@ -459,3 +459,30 @@ def test_get_metric_raw_callable_fails_fast():
 
     # Valid: `metric=None` means "use the default" and must keep passing through.
     assert get_metric(None, problem_type=REGRESSION, metric_type="eval_metric") is None
+
+
+def test_correlation_and_pac_sample_weight():
+    """spearmanr/pearsonr/pac must accept and honor sample_weight: Scorer
+    forwards it whenever weighted evaluation is on, and these three raised
+    TypeError instead of scoring."""
+    y_true = np.array([1.0, 2.0, 3.0, 4.0])
+    y_pred = np.array([1.0, 2.0, 4.0, 3.0])
+    sample_weight = np.array([1.0, 1.0, 1.0, 10.0])
+
+    pearsonr = get_metric("pearsonr")
+    cov = np.cov(y_true, y_pred, aweights=sample_weight)
+    expected = cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1])
+    assert np.isclose(pearsonr(y_true, y_pred, sample_weight=sample_weight), expected)
+    assert not np.isclose(pearsonr(y_true, y_pred), expected)
+    # Equal weights reproduce the unweighted score.
+    assert np.isclose(pearsonr(y_true, y_pred, sample_weight=np.ones(4)), pearsonr(y_true, y_pred))
+
+    spearmanr = get_metric("spearmanr")
+    assert np.isclose(spearmanr(y_true, y_pred, sample_weight=np.ones(4)), spearmanr(y_true, y_pred))
+    assert not np.isclose(spearmanr(y_true, y_pred, sample_weight=sample_weight), spearmanr(y_true, y_pred))
+
+    pac = get_metric("pac")
+    y_bin = np.array([0, 1, 1, 0])
+    y_proba = np.array([0.1, 0.9, 0.8, 0.2])
+    assert np.isclose(pac(y_bin, y_proba, sample_weight=np.ones(4)), pac(y_bin, y_proba))
+    assert not np.isclose(pac(y_bin, y_proba, sample_weight=sample_weight), pac(y_bin, y_proba))
