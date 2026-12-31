@@ -7532,6 +7532,9 @@ def _dystack(
     try:
         predictor._fit(ag_fit_kwargs=ag_fit_kwargs, ag_post_fit_kwargs=ag_post_fit_kwargs)
     except Exception as e:
+        # The sub-fit can fail after the learner is fit (e.g. during refit_full in `_post_fit`).
+        # Restore the unfit learner, otherwise the main fit fails with "Learner is already fit."
+        predictor._learner = learner_og
         return False, None, e
 
     if not predictor.model_names():
