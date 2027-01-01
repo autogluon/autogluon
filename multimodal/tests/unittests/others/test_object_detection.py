@@ -8,7 +8,8 @@ from PIL import Image
 
 from autogluon.core.utils.loaders import load_zip
 from autogluon.multimodal import MultiModalPredictor
-from autogluon.multimodal.utils import from_coco_or_voc
+from autogluon.multimodal.utils import bbox_ratio_xywh_to_index_xyxy, from_coco_or_voc
+from autogluon.multimodal.utils.object_detection import bbox_clip_xyxy
 
 
 def download_sample_images():
@@ -28,6 +29,29 @@ def download_sample_dataset():
     data_dir = os.path.join(download_dir, "tiny_motorbike")
 
     return data_dir
+
+
+def test_bbox_ratio_xywh_to_index_xyxy():
+    # a centered box covering half of a 101 x 201 image, given as (x_center, y_center, w, h) ratios
+    ratio, image_wh = [0.5, 0.5, 0.5, 0.5], [101, 201]
+    expected = [25, 50, 74, 149]
+
+    np.testing.assert_allclose(bbox_ratio_xywh_to_index_xyxy(ratio, image_wh), expected)
+    np.testing.assert_allclose(bbox_ratio_xywh_to_index_xyxy(tuple(ratio), tuple(image_wh)), expected)
+    np.testing.assert_allclose(bbox_ratio_xywh_to_index_xyxy(np.array([ratio] * 2), image_wh), [expected] * 2)
+    # with an array, image_wh is scaled by the full width and height
+    np.testing.assert_allclose(
+        bbox_ratio_xywh_to_index_xyxy(np.array([ratio] * 2), np.array([[100, 200]] * 2)), [expected] * 2
+    )
+
+
+def test_bbox_clip_xyxy():
+    boxes = [[-5, 2, 30, 8], [1, -1, 4, 50]]
+    expected = [[0, 2, 19, 8], [1, 0, 4, 9]]
+
+    for box, clipped in zip(boxes, expected):
+        np.testing.assert_array_equal(bbox_clip_xyxy(box, width=20, height=10), clipped)
+    np.testing.assert_array_equal(bbox_clip_xyxy(np.array(boxes), width=20, height=10), expected)
 
 
 # TODO: Pytest does not support DDP
