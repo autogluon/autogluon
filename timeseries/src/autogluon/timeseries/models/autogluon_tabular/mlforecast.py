@@ -272,10 +272,14 @@ class AbstractMLForecastModel(AbstractTimeSeriesModel):
         data: TimeSeriesDataFrame,
         static_features: pd.DataFrame | None,
         include_target: bool = True,
+        past_data: TimeSeriesDataFrame | None = None,
     ) -> pd.DataFrame:
         """Convert TimeSeriesDataFrame to a format expected by MLForecast methods `predict` and `preprocess`.
 
         Each row contains unique_id, ds, y, and (optionally) known covariates & static features.
+
+        If `data` only covers the forecast horizon, `past_data` must be provided to scale the covariates of each item in
+        the same way as during training.
         """
         # TODO: Add support for past_covariates
         selected_columns = self.covariate_metadata.known_covariates.copy()
@@ -293,10 +297,13 @@ class AbstractMLForecastModel(AbstractTimeSeriesModel):
         # Normalize non-boolean features using mean_abs scaling. The columns are added with a single concat, since
         # inserting them one by one fragments the frame and raises a PerformanceWarning for many covariates
         item_ids = df[TimeSeriesDataFrame.ITEMID]
+        data_for_scale = data if past_data is None else past_data
         scaled_columns = {}
         for col in self._non_boolean_real_covariates:
-            scale = df[col].abs().groupby(item_ids).mean().reindex(item_ids).values
-            scaled_columns[f"__scaled_{col}"] = df[col] / scale
+            scale = data_for_scale[col].abs().groupby(level=TimeSeriesDataFrame.ITEMID).mean()
+            # Avoid inf values if a covariate is always zero in the past but not in the future
+            scale = scale.replace(0.0, float("nan"))
+            scaled_columns[f"__scaled_{col}"] = df[col] / scale.reindex(item_ids).values
         if scaled_columns:
             df = pd.concat([df, pd.DataFrame(scaled_columns, index=df.index)], axis=1)
 
@@ -729,7 +736,7 @@ class RecursiveTabularModel(AbstractMLForecastModel):
             known_covariates = TimeSeriesDataFrame(
                 pd.DataFrame(columns=[self.target], index=future_index, dtype="float32")
             )
-        X_df = self._to_mlforecast_df(known_covariates, data.static_features, include_target=False)
+        X_df = self._to_mlforecast_df(known_covariates, data.static_features, include_target=False, past_data=data)
         # If both covariates & static features are missing, set X_df = None to avoid exception from MLForecast
         if len(X_df.columns.difference([MLF_ITEMID, MLF_TIMESTAMP])) == 0:
             X_df = None
