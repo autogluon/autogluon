@@ -49,6 +49,23 @@ class TestLinearStackerEnsembleRegressor:
         assert quantile_pred.shape == (1, num_items, prediction_length, num_quantiles)
 
     @pytest.mark.parametrize("weights_per", ["m", "mt", "mq", "mtq"])
+    def test_given_item_without_target_when_fit_called_then_weights_equal_fit_without_item(
+        self, sample_data, weights_per
+    ):
+        mean, quantiles = sample_data["mean_predictions"], sample_data["quantile_predictions"]
+        labels = sample_data["labels"].copy()
+        labels[:, 0] = np.nan
+
+        def fit_weights(*args):
+            regressor = LinearStackerEnsembleRegressor(
+                quantile_levels=sample_data["quantile_levels"], weights_per=weights_per, max_epochs=20
+            )
+            return regressor.fit(*args).weights
+
+        expected = fit_weights(mean[:, 1:], quantiles[:, 1:], labels[:, 1:])
+        np.testing.assert_allclose(fit_weights(mean, quantiles, labels), expected, atol=1e-5)
+
+    @pytest.mark.parametrize("weights_per", ["m", "mt", "mq", "mtq"])
     def test_given_weights_per_when_regressor_fit_then_weights_have_correct_shape(self, sample_data, weights_per):
         _, _, prediction_length, num_quantiles, num_models = sample_data["quantile_predictions"].shape
         regressor = LinearStackerEnsembleRegressor(

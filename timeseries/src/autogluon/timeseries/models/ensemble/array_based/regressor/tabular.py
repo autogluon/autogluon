@@ -41,7 +41,8 @@ class TabularEnsembleRegressor(EnsembleRegressor):
         X = self._get_feature_df(base_model_mean_predictions, base_model_quantile_predictions)
         num_windows, num_items, prediction_length = base_model_mean_predictions.shape[:3]
         y = pd.Series(labels.reshape(num_windows * num_items * prediction_length))
-        self.model.fit(X=X, y=y, time_limit=time_limit)
+        is_observed = y.notna()
+        self.model.fit(X=X[is_observed], y=y[is_observed], time_limit=time_limit)
         return self
 
     def predict(

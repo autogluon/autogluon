@@ -112,7 +112,7 @@ class LinearStackerEnsembleRegressor(EnsembleRegressor):
             quantile_levels = torch.tensor([0.5] + self.quantile_levels, dtype=torch.float32)
             error = labels_tensor - ensemble_predictions  # (num_windows, num_items, num_time, num_outputs)
             quantile_loss = torch.maximum(quantile_levels * error, (quantile_levels - 1) * error)
-            return torch.mean(quantile_loss)
+            return torch.nanmean(quantile_loss)  # ignore missing values in labels
 
         timer = Timer(time_limit).start()
 

@@ -37,6 +37,15 @@ class TestTabularEnsembleCommon:
             tabular_model = model.ensemble_regressor.mean_model
         assert model_hyperparameters.items() <= tabular_model.get_params()["hyperparameters"].items()
 
+    def test_given_target_has_missing_values_when_fit_called_then_can_predict(
+        self, ensemble_model_class, ensemble_data, ensemble_test_data
+    ):
+        ensemble_data["data_per_window"][0].iloc[-1, 0] = float("nan")
+        model = ensemble_model_class(prediction_length=5, hyperparameters={"model_hyperparameters": {"iterations": 1}})
+        model.fit(**ensemble_data)
+
+        assert not model.predict(ensemble_test_data).isna().any(axis=None)
+
     def test_given_fitted_ensemble_when_deleted_and_loaded_then_can_predict(
         self, ensemble_model_class, ensemble_data, ensemble_test_data, tmp_path
     ):

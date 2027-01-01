@@ -50,19 +50,21 @@ class PerQuantileTabularEnsembleRegressor(EnsembleRegressor):
     ) -> Self:
         num_windows, num_items, prediction_length = base_model_mean_predictions.shape[:3]
         y = pd.Series(labels.reshape(num_windows * num_items * prediction_length))
+        is_observed = y.notna()
+        y = y[is_observed]
 
         total_rounds = 1 + len(self.quantile_levels)
         timer = SplitTimer(time_limit, rounds=total_rounds).start()
 
         # Fit mean model
         X_mean = self._get_feature_df(base_model_mean_predictions, 0)
-        self.mean_model.fit(X=X_mean, y=y, time_limit=timer.round_time_remaining())
+        self.mean_model.fit(X=X_mean[is_observed], y=y, time_limit=timer.round_time_remaining())
         timer.next_round()
 
         # Fit quantile models
         for i, model in enumerate(self.quantile_models):
             X_q = self._get_feature_df(base_model_quantile_predictions, i)
-            model.fit(X=X_q, y=y, time_limit=timer.round_time_remaining())
+            model.fit(X=X_q[is_observed], y=y, time_limit=timer.round_time_remaining())
             timer.next_round()
 
         return self
