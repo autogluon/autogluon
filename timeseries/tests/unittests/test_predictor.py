@@ -625,6 +625,21 @@ def test_given_data_cannot_be_interpreted_as_tsdf_then_exception_raised(temp_mod
         predictor.fit(df, hyperparameters={"Naive": {}})
 
 
+@pytest.mark.parametrize("timestamp_format", ["column", "iso_utc", "multi_index"])
+def test_given_timestamps_with_time_zone_then_fit_explains_how_to_convert_them(tmp_path, timestamp_format):
+    timestamps = pd.date_range("2026-10-25", periods=4, freq="h", tz="UTC")
+    df = pd.DataFrame({"item_id": "A", "timestamp": timestamps, "target": range(len(timestamps))})
+    if timestamp_format == "iso_utc":
+        df["timestamp"] = timestamps.strftime("%Y-%m-%dT%H:%M:%SZ")
+    elif timestamp_format == "multi_index":
+        df["timestamp"] = timestamps.tz_convert("Europe/Berlin")
+        df = df.set_index(["item_id", "timestamp"])
+
+    predictor = TimeSeriesPredictor(path=tmp_path)
+    with pytest.raises(ValueError, match=r"train_data.*time zone.*UTC.*removing the time zone"):
+        predictor.fit(df, hyperparameters={"Naive": {}})
+
+
 def test_given_data_is_not_sorted_then_predictor_can_fit_and_predict(temp_model_path):
     shuffled_df = pd.DataFrame(DUMMY_TS_DATAFRAME).sample(frac=1.0)
     ts_df = TimeSeriesDataFrame(shuffled_df)

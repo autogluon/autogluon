@@ -20,6 +20,10 @@ from autogluon.common.loaders import load_pd
 logger = logging.getLogger(__name__)
 
 
+class _TimezoneAwareTimestampError(ValueError):
+    """Raised when a time series has timestamps with a time zone."""
+
+
 class TimeSeriesDataFrame(pd.DataFrame):
     """A collection of univariate time series, where each row is identified by an (``item_id``, ``timestamp``) pair.
 
@@ -215,6 +219,16 @@ class TimeSeriesDataFrame(pd.DataFrame):
         return pd.concat(all_ts)
 
     @classmethod
+    def _validate_timestamp_dtype(cls, dtype) -> None:
+        if isinstance(dtype, pd.DatetimeTZDtype):
+            raise _TimezoneAwareTimestampError(
+                f"`{cls.TIMESTAMP}` has dtype `{dtype}`, which includes a time zone. "
+                "Convert timestamps to UTC before removing the time zone."
+            )
+        if not pd.api.types.is_datetime64_dtype(dtype):
+            raise ValueError(f"for {cls.TIMESTAMP}, the only pandas dtype allowed is `datetime64`.")
+
+    @classmethod
     def _validate_multi_index_data_frame(cls, data: pd.DataFrame):
         """Validate a multi-index pd.DataFrame can be converted to TimeSeriesDataFrame"""
 
@@ -222,8 +236,7 @@ class TimeSeriesDataFrame(pd.DataFrame):
             raise ValueError(f"data must be a pd.DataFrame, got {type(data)}")
         if not isinstance(data.index, pd.MultiIndex):
             raise ValueError(f"data must have pd.MultiIndex, got {type(data.index)}")
-        if not pd.api.types.is_datetime64_dtype(data.index.dtypes[cls.TIMESTAMP]):
-            raise ValueError(f"for {cls.TIMESTAMP}, the only pandas dtype allowed is `datetime64`.")
+        cls._validate_timestamp_dtype(data.index.dtypes[cls.TIMESTAMP])
         if not data.index.names == (f"{cls.ITEMID}", f"{cls.TIMESTAMP}"):
             raise ValueError(
                 f"data must have index names as ('{cls.ITEMID}', '{cls.TIMESTAMP}'), got {data.index.names}"
@@ -245,8 +258,7 @@ class TimeSeriesDataFrame(pd.DataFrame):
             raise ValueError(f"`{cls.ITEMID}` column can not have nan")
         if df[cls.TIMESTAMP].isnull().any():
             raise ValueError(f"`{cls.TIMESTAMP}` column can not have nan")
-        if not pd.api.types.is_datetime64_dtype(df[cls.TIMESTAMP]):
-            raise ValueError(f"for {cls.TIMESTAMP}, the only pandas dtype allowed is `datetime64`.")
+        cls._validate_timestamp_dtype(df[cls.TIMESTAMP].dtype)
         item_id_column = df[cls.ITEMID]
         if not (pd.api.types.is_integer_dtype(item_id_column) or pd.api.types.is_string_dtype(item_id_column)):
             raise ValueError(f"all entries in column `{cls.ITEMID}` must be of integer or string dtype")
