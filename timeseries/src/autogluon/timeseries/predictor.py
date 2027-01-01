@@ -24,6 +24,7 @@ from autogluon.core.utils.savers import save_pkl, save_str
 from autogluon.timeseries import __version__ as current_ag_version
 from autogluon.timeseries.configs import get_predictor_presets
 from autogluon.timeseries.dataset import TimeSeriesDataFrame
+from autogluon.timeseries.dataset.ts_dataframe import _TimezoneAwareTimestampError
 from autogluon.timeseries.learner import TimeSeriesLearner
 from autogluon.timeseries.metrics import TimeSeriesScorer, check_get_evaluation_metric
 from autogluon.timeseries.trainer import TimeSeriesTrainer
@@ -273,6 +274,8 @@ class TimeSeriesPredictor:
         elif isinstance(data, (pd.DataFrame, Path, str)):
             try:
                 data = TimeSeriesDataFrame(data)  # type: ignore
+            except _TimezoneAwareTimestampError as err:
+                raise ValueError(f"Could not convert {name} to a TimeSeriesDataFrame. {err}") from err
             except:
                 raise ValueError(
                     f"Provided {name} of type {type(data)} cannot be automatically converted to a TimeSeriesDataFrame."
