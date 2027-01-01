@@ -533,21 +533,20 @@ def bbox_ratio_xywh_to_index_xyxy(
         if not len(image_wh) == 2:
             raise IndexError("Image Width and Height must have 2 elements, given {}".format(len(image_wh)))
 
-        x, y = xywh[:2]
-        w, h = np.maximum(xywh[2] - 1, 0), np.maximum(xywh[3] - 1, 0)
+        x, y, w, h = xywh
         W, H = np.maximum(image_wh[0] - 1, 0), np.maximum(image_wh[1] - 1, 0)
 
         # ratio to index
         x *= W
         y *= H
-        W *= W
-        H *= H
+        w *= W
+        h *= H
 
         # mid to upper left corner
-        x -= W / 2
-        y -= H / 2
+        x -= w / 2
+        y -= h / 2
 
-        return x, y, x + w, y + h  # xywh to xyxy
+        return x, y, x + np.maximum(0, w - 1), y + np.maximum(0, h - 1)  # xywh to xyxy
     elif isinstance(xywh, np.ndarray):
         if isinstance(image_wh, np.ndarray):
             if not xywh.size % 4 == 0:
@@ -555,7 +554,7 @@ def bbox_ratio_xywh_to_index_xyxy(
             if not image_wh.size % 2 == 0:
                 raise IndexError("Image Width and Height must have n * 2 elements, given {}".format(image_wh.shape))
 
-            xywh = xywh * np.concat([image_wh, image_wh], axis=1)  # ratio to index
+            xywh = xywh * np.concatenate([image_wh, image_wh], axis=1)  # ratio to index
 
             # mid to upper left corner
             xywh[:, :2] -= xywh[:, 2:] / 2
@@ -653,7 +652,7 @@ def bbox_clip_xyxy(
         y1 = np.minimum(height - 1, np.maximum(0, xyxy[:, 1]))
         x2 = np.minimum(width - 1, np.maximum(0, xyxy[:, 2]))
         y2 = np.minimum(height - 1, np.maximum(0, xyxy[:, 3]))
-        return np.hstack((x1, y1, x2, y2))
+        return np.column_stack((x1, y1, x2, y2))
     else:
         raise TypeError("Expect input xywh a list, tuple or numpy.ndarray, given {}".format(type(xyxy)))
 
