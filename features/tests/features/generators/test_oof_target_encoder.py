@@ -247,15 +247,17 @@ def test_oof_target_encoding_no_categorical_columns(generator_helper):
     assert X_out.equals(pd.DataFrame(index=X.index))
 
 
-def test_oof_target_encoding_unseen_and_nan_categories():
+@pytest.mark.parametrize("dtype", ["object", "string[python]", "string[pyarrow]"])
+def test_oof_target_encoding_unseen_and_nan_categories(dtype):
     # Given: simple single-categorical, binary
-    X_train = pd.DataFrame({"feat": ["a", "b", "a", "c"]})
+    X_train = pd.DataFrame({"feat": ["a", "b", "a", "c"]}, dtype=dtype)
     y = pd.Series([0, 1, 0, 1])
 
     X_test = pd.DataFrame(
         {
             "feat": ["a", "d", np.nan, "b"],  # "d" unseen, np.nan missing
-        }
+        },
+        dtype=dtype,
     )
 
     generator = OOFTargetEncodingFeatureGenerator(
@@ -267,12 +269,14 @@ def test_oof_target_encoding_unseen_and_nan_categories():
     )
 
     # When
-    _ = generator.fit_transform(X_train, y=y)
+    X_train_enc = generator.fit_transform(X_train, y=y)
     X_test_enc = generator.transform(X_test)
 
     # Then
     encoded_col = "feat__te"
+    assert encoded_col in X_train_enc.columns
     assert encoded_col in X_test_enc.columns
+    assert generator.estimate_no_of_new_features(X_train, num_classes=2) == (1, ["feat"])
 
     # All encodings are probabilities
     _assert_all_between(X_test_enc[encoded_col], 0.0, 1.0)

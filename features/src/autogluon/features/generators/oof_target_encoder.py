@@ -74,13 +74,15 @@ class OOFTargetEncodingFeatureGenerator(AbstractFeatureGenerator):
         else:
             return n_numeric + num_new_feats, 0, n_binary
 
+    @staticmethod
+    def _categorical_columns(X: pd.DataFrame) -> list[str]:
+        return X.select_dtypes(include=["object", "category", "string"]).columns.tolist()
+
     def estimate_no_of_new_features(self, X: pd.DataFrame, num_classes: int, **kwargs) -> int:
-        X_cat = X.select_dtypes(include=["object", "category"])
-        num_cat_cols = X_cat.shape[1]
+        cols = self._categorical_columns(X)
         if self.target_type == "multiclass":
-            return num_classes * num_cat_cols, X_cat.columns.tolist()
-        else:
-            return num_cat_cols, X_cat.columns.tolist()
+            return num_classes * len(cols), cols
+        return len(cols), cols
 
     def _fit(self, X: pd.DataFrame, y: pd.Series, **kwargs):
         if y is None:
@@ -88,7 +90,7 @@ class OOFTargetEncodingFeatureGenerator(AbstractFeatureGenerator):
         original_index = X.index
 
         # Identify categorical vs passthrough cols
-        self.cols_ = X.select_dtypes(include=["object", "category"]).columns.tolist()
+        self.cols_ = self._categorical_columns(X)
         self.passthrough_cols_ = [col for col in X.columns if col not in self.cols_]
 
         # Early exit: nothing to encode
