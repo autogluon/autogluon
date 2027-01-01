@@ -127,13 +127,13 @@ class TabDPTModel(AbstractTorchModel):
         self.model.fit(X=X, y=y)
 
     @classmethod
-    def _weight_fetch_policy(cls, allow_fetch: bool):
+    def _weight_fetch_policy(cls, allow_fetch: bool, *, stage: str = "fit"):
         if allow_fetch or cls._checkpoint_filename is not None:
             return contextlib.nullcontext()
-        return local_weights_only(stage="fit", model_name=cls.__name__)
+        return local_weights_only(stage=stage, model_name=cls.__name__)
 
     @classmethod
-    def _download_checkpoint(cls, allow_fetch: bool = True) -> str:
+    def _download_checkpoint(cls, allow_fetch: bool = True, *, stage: str = "fit") -> str:
         """Resolve this version's checkpoint to a local path (from cache, else download).
 
         Tries the local cache first so prefetched / offline compute nodes skip the etag
@@ -153,7 +153,7 @@ class TabDPTModel(AbstractTorchModel):
         except LocalEntryNotFoundError:
             if not allow_fetch:
                 raise PretrainedWeightsUnavailableError(
-                    unavailable_message(model_name=cls.__name__, stage="fit", location=cls._checkpoint_filename)
+                    unavailable_message(model_name=cls.__name__, stage=stage, location=cls._checkpoint_filename)
                 ) from None
             return hf_hub_download(repo_id=cls._hf_repo_id, filename=cls._checkpoint_filename)
 
@@ -244,16 +244,16 @@ class TabDPTModel(AbstractTorchModel):
                 # load-stage fetch policy applies.
                 allow = fetch_allowed(model.aux_params.fetch_pretrained_weights, stage="load")
                 with cls._weight_fetch_policy(allow, stage="load"):
-                    checkpoint = cls._resolve_any_checkpoint(allow)
+                    checkpoint = cls._resolve_any_checkpoint(allow, stage="load")
             rebuild_pretrained(estimator, checkpoint)
             model._set_device(model.suggest_device_infer(verbose=verbose))
         return model
 
     @classmethod
-    def _resolve_any_checkpoint(cls, allow_fetch: bool) -> str:
+    def _resolve_any_checkpoint(cls, allow_fetch: bool, *, stage: str = "load") -> str:
         """Resolve this class's checkpoint, whether or not a filename is pinned."""
         if cls._checkpoint_filename is not None:
-            return cls._download_checkpoint(allow_fetch)
+            return cls._download_checkpoint(allow_fetch, stage=stage)
         from tabdpt.estimator import TabDPTEstimator
 
         return TabDPTEstimator.download_weights()
