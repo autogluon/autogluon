@@ -5,6 +5,14 @@ from autogluon.core.metrics import log_loss
 from autogluon.core.metrics.softclass_metrics import soft_log_loss
 
 
+@pytest.mark.parametrize("true_probs", [[[1.0, 0.0]], [[0.75, 0.25]]])
+def test_soft_log_loss_clips_zero_probabilities_in_float16(true_probs):
+    predictions = np.array([[1.0, 0.0]], dtype=np.float16)
+    error = soft_log_loss.error(true_probs, predictions)
+    assert np.isfinite(error)
+    assert error == pytest.approx(soft_log_loss.error(true_probs, predictions.astype(np.float32)))
+
+
 def test_soft_log_loss_error_is_the_loss():
     """Like `log_loss`, the optimum is a loss of 0, so the error is the loss itself.
 
