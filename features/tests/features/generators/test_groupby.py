@@ -65,6 +65,17 @@ def test_normal_grouping_still_produces_finite_features():
     assert np.isfinite(out.to_numpy()).all()
 
 
+def test_max_features_counts_percentile_ranks_with_relative_features():
+    """Each pair emits a percentile rank and a ratio even though the group mean itself is dropped."""
+    X = pd.DataFrame({"cat": ["x", "y"] * 20, "a": np.arange(40), "b": np.arange(40) // 2})
+    gen = GroupByFeatureGenerator(max_features=3)
+
+    out = gen.fit_transform(X)
+
+    assert list(out.columns) == ["a__by__cat__pct_rank", "a__ratio__by__cat_mean"]
+    pd.testing.assert_frame_equal(gen.transform(X), out)
+
+
 def test_only_categorical_is_all_nan_yields_empty_output():
     """When the sole categorical is all-NaN, no grouping is possible -> empty (no crash)."""
     n = 20
