@@ -285,7 +285,7 @@ class AbstractFeatureGenerator:
             if columns_orig != columns_new:
                 rename_map = {orig: new for orig, new in zip(columns_orig, columns_new)}
                 if feature_metadata_in is not None:
-                    feature_metadata_in.rename_features(rename_map=rename_map)
+                    feature_metadata_in = feature_metadata_in.rename_features(rename_map=rename_map)
                 self._rename_features_in(rename_map)
             else:
                 self.column_names_as_str = False  # Columns were already string, so don't do conversion. Better to error if they change types at inference.
