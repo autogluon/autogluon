@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 
 from autogluon.features.generators import LabelEncoderFeatureGenerator
 
@@ -27,3 +28,11 @@ def test_label_encoder_feature_generator(generator_helper, data_helper):
     # Therefore
     assert output_data["cat"].dtype == np.int8
     assert list(output_data["cat"].values) == expected_output_data_cat_val
+
+    # A separately built batch can reorder the same levels or contain new ones.
+    reordered = input_data[["cat"]].copy()
+    reordered["cat"] = reordered["cat"].cat.reorder_categories(["d", "c", "b", "a"])
+    pd.testing.assert_frame_equal(generator.transform(reordered), output_data)
+
+    batch = pd.DataFrame({"cat": pd.Categorical(["d", "new", None, "b"])})
+    assert generator.transform(batch)["cat"].tolist() == [3, -1, -1, 1]
