@@ -1,3 +1,5 @@
+import pandas as pd
+
 from autogluon.common.features.feature_metadata import FeatureMetadata
 from autogluon.common.features.types import R_FLOAT, R_INT
 from autogluon.features.generators import IdentityFeatureGenerator
@@ -85,3 +87,17 @@ def test_identity_feature_generator_int_float_with_banned_features(generator_hel
     )
 
     assert input_data[output_data.columns].equals(output_data)
+
+
+def test_identity_feature_generator_with_mixed_column_names():
+    input_data = pd.DataFrame({0: [1, 2], "value": [3, 4]})
+    feature_metadata_in = FeatureMetadata.from_df(input_data).add_special_types({"value": ["custom"]})
+    generator = IdentityFeatureGenerator()
+
+    output_data = generator.fit_transform(input_data.copy(), feature_metadata_in=feature_metadata_in)
+
+    expected = pd.DataFrame({"0": [1, 2], "value": [3, 4]})
+    pd.testing.assert_frame_equal(output_data, expected)
+    pd.testing.assert_frame_equal(generator.transform(input_data), expected)
+    assert generator.feature_metadata.to_dict() == {"0": (R_INT, ()), "value": (R_INT, ("custom",))}
+    assert feature_metadata_in.get_features() == [0, "value"]
