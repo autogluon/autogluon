@@ -41,6 +41,11 @@ def _get_type_family_raw(dtype) -> tuple[str, bool]:
     try:
         if isinstance(dtype, pd.SparseDtype):
             dtype = dtype.subtype
+        # Pandas nullable numerics expose the NumPy scalar type of their non-missing values.
+        if isinstance(dtype, pd.api.extensions.ExtensionDtype) and issubclass(
+            dtype.type, (np.integer, np.floating, np.bool_)
+        ):
+            dtype = np.dtype(dtype.type)
         if dtype.name == "category":
             return "category", cacheable
         if "datetime" in dtype.name:
