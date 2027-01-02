@@ -83,6 +83,36 @@ class TestInferProblemType(unittest.TestCase):
         assert inferred_problem_type == REGRESSION
 
 
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        (np.arange(500) % 4, MULTICLASS),
+        (np.arange(500), REGRESSION),
+        ((np.arange(500) % 4).astype(float), MULTICLASS),
+        (np.linspace(0, 1, 500), REGRESSION),
+    ],
+)
+@pytest.mark.parametrize("dtype_kind", ["nullable", "pyarrow"])
+def test_infer_problem_type_extension_dtypes(values, expected, dtype_kind):
+    # nullable (Int64, Float64) and pyarrow-backed labels are inferred like their numpy counterparts
+    pytest.importorskip("pyarrow")
+    assert infer_problem_type(pd.Series(values), silent=True) == expected
+    if dtype_kind == "nullable":
+        dtype = "Float64" if values.dtype.kind == "f" else "Int64"
+    else:
+        dtype = f"{values.dtype}[pyarrow]"
+    y = pd.Series(values).astype(dtype)
+    y.iloc[0] = None
+    assert infer_problem_type(y, silent=True) == expected
+
+
+@pytest.mark.parametrize("dtype", ["string[pyarrow]", "large_string[pyarrow]"])
+def test_infer_problem_type_pyarrow_string(dtype):
+    pytest.importorskip("pyarrow")
+    y = pd.Series(list("abcab") * 50).astype(dtype)
+    assert infer_problem_type(y, silent=True) == MULTICLASS
+
+
 def _assert_equals_generate_train_test_split(X, y, test_size, problem_type=None, test_equals=True, train_size=None):
     X_train, X_test, y_train, y_test = generate_train_test_split(
         X=X, y=y, problem_type=problem_type, test_size=test_size, train_size=train_size
