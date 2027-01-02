@@ -274,7 +274,7 @@ class TimeSeriesScorer:
         horizon_weight_np = np.ravel(horizon_weight).astype(np.float64)
         if horizon_weight_np.shape != (prediction_length,):
             raise ValueError(
-                f"horizon_weight must have length equal to {prediction_length=} (got {len(horizon_weight)=})"
+                f"horizon_weight must have length equal to {prediction_length=} (got {horizon_weight_np.size} values)"
             )
         if not (horizon_weight_np >= 0).all():
             raise ValueError(f"All values in horizon_weight must be >= 0 (got {horizon_weight})")
